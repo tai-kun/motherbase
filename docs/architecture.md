@@ -87,60 +87,77 @@ flowchart TB
 - **前段認証モード（Perimeter）**: Cloudflare Tunnel / Cloudflare Access（JWT 検証）や Tailscale 識別ヘッダを信頼し、二重ログインを排除。
 - **自前認証モード（Built-in）**: Passkey（WebAuthn）/ パスワード / OIDC を MotherBase 自身が提供。ローカル `k3d` や素の VPS で単独稼働可能。
 
-### 設定の正規状態と `motherbase.toml`
+### 設定の正規状態と `motherbase.yaml`
 MotherBase 内部にバージョン付きの正規状態（Canonical Spec）を保持し、Web UI 編集と CLI（`mb push` / `mb pull` / `mb diff`）が双方向に同期します。シークレットはキー名のみを設定ファイルに記述し、値は暗号化ストレージに隔離するため `mb pull` で平文漏洩しません。
 
-```toml
-[project]
-name = "my-workspace"
-env = "prod"
+```yaml
+project:
+  name: my-workspace
+  env: prod
 
-[databases.main]
-type = "sqlite"
-extensions = ["fts5", "sqlite-vec"]
-pitr = true
-deletion_protection = true
+databases:
+  main:
+    type: sqlite
+    extensions:
+      - fts5
+      - sqlite-vec
+    pitr: true
+    deletion_protection: true
 
-[crdts.notes]
-persist = true
-auth_hook = "api-gateway"
-on_update_topic = "notes.updated"
+crdts:
+  notes:
+    persist: true
+    auth_hook: api-gateway
+    on_update_topic: notes.updated
 
-[topics."notes.updated"]
-allow_publish_from = ["crdts.notes", "api-gateway"]
-allow_subscribe_from = ["search-indexer", "notifier"]
+topics:
+  notes.updated:
+    allow_publish_from:
+      - crdts.notes
+      - api-gateway
+    allow_subscribe_from:
+      - search-indexer
+      - notifier
 
-[workloads.api-gateway]
-runtime = "js-isolate"             # js-isolate | wasm-isolate | go-pod | js-pod | oci-pod
-artifact = "./dist/api.js"
-visibility = "protected"           # public | protected | internal
-egress = "deny"                    # deny | allow | ["api.openai.com"]
-secrets = ["JWT_SIGNING_KEY"]
+workloads:
+  api-gateway:
+    runtime: js-isolate               # js-isolate | wasm-isolate | go-pod | js-pod | oci-pod
+    artifact: ./dist/api.js
+    visibility: protected             # public | protected | internal
+    egress: deny                      # deny | allow | ["api.openai.com"]
+    secrets:
+      - JWT_SIGNING_KEY
+    triggers:
+      - type: http
+        route: /api/*
+    bindings:
+      DB:
+        resource: databases.main
+        access: rw
+      NOTES:
+        resource: crdts.notes
+        access: rw
+      WORKER:
+        service: media-worker
+        access: invoke
 
-  [[workloads.api-gateway.triggers]]
-  type = "http"
-  route = "/api/*"
-
-  [workloads.api-gateway.bindings]
-  DB = { resource = "databases.main", access = "rw" }
-  NOTES = { resource = "crdts.notes", access = "rw" }
-  WORKER = { service = "media-worker", access = "invoke" }
-
-[workloads.media-worker]
-runtime = "go-pod"
-artifact = "./bin/media-worker"    # CGO_ENABLED=0
-gpu = true
-visibility = "internal"
-allow_requests_from = [
-  { app = "api-gateway", methods = ["POST"], paths = ["/encode/*"] }
-]
-
-  [[workloads.media-worker.triggers]]
-  type = "queue"
-  queue = "encode-jobs"
-
-  [workloads.media-worker.volumes.scratch]
-  type = "pvc"
-  tier = "fast"                    # standard | fast
-  lifecycle = "ephemeral"          # persistent | ephemeral
+  media-worker:
+    runtime: go-pod
+    artifact: ./bin/media-worker      # CGO_ENABLED=0
+    gpu: true
+    visibility: internal
+    allow_requests_from:
+      - app: api-gateway
+        methods:
+          - POST
+        paths:
+          - /encode/*
+    triggers:
+      - type: queue
+        queue: encode-jobs
+    volumes:
+      scratch:
+        type: pvc
+        tier: fast                    # standard | fast
+        lifecycle: ephemeral          # persistent | ephemeral
 ```

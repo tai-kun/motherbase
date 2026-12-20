@@ -13,7 +13,7 @@ PocketBase が **ワンバイナリ** でバックエンドを完結させるよ
 - **トリガーと実行層の分離**: HTTP リクエスト・定期実行（Cron）・一回実行（One-off）・イベントキュー・トピック型ファンアウト（Pub/Sub）・CRDT 更新をトリガーとして分離し、超軽量隔離実行（`workerd` / `wazero`）とフル機能 Pod 実行（PVC 4 パターン対応）を柔軟に選択可能。
 - **統合データ＆イベント基盤**: 複数ワークロードから共有できる **Shared SQLite**（FTS5 / `sqlite-vec` / PITR / ブランチング / Web UI）、**永続 CRDT**（`reearth/ygo` による Yjs 互換リアルタイム同期）、**インメモリ KVS＆分散リース**、**S3 互換ストレージ** を Binding として安全に自動注入。
 - **デフォルト拒否・許可制のアプリ間通信**: k3s `NetworkPolicy` と短命 Capability Token・明示 ACL により、内部アプリ間のリクエスト・イベント購読・データ共有をすべて許可制で制御。
-- **デュアル認証 & CLI / Web UI 双方向同期**: 前段認証（Cloudflare Tunnel / Tailscale）と自前認証（Passkey / OIDC）の切替に対応。`motherbase.toml` による CLI `push` / `pull` / `diff` と Web UI 編集が衝突なく共存。
+- **デュアル認証 & CLI / Web UI 双方向同期**: 前段認証（Cloudflare Tunnel / Tailscale）と自前認証（Passkey / OIDC）の切替に対応。`motherbase.yaml` による CLI `push` / `pull` / `diff` と Web UI 編集が衝突なく共存。
 
 ## スコープ外（Non-Goals）
 
@@ -26,7 +26,7 @@ PocketBase が **ワンバイナリ** でバックエンドを完結させるよ
 
 ## ドキュメント
 
-- [アーキテクチャ設計](https://www.google.com/search?q=docs%2Farchitecture.md) — ワンイメージ・マルチロール構成、Zero-Trust 許可制メッシュ、`motherbase.toml` 仕様
+- [アーキテクチャ設計](https://www.google.com/search?q=docs%2Farchitecture.md) — ワンイメージ・マルチロール構成、Zero-Trust 許可制メッシュ、`motherbase.yaml` 仕様
 - [機能一覧（Capability Map）](https://www.google.com/search?q=docs%2Ffeatures.md) — 実行モデル・データ層・ネットワーク・認証・運用・開発体験の全要件
 - [技術選定（Tech Stack）](https://www.google.com/search?q=docs%2Ftech-stack.md) — Go バックエンド・SolidJS v2 フロントエンドの採用ライブラリと選定理由
 - [開発ロードマップ](https://www.google.com/search?q=docs%2Froadmap.md) — 設計一体・3 段階マイルストーン（M1〜M3）
