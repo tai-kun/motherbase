@@ -495,26 +495,61 @@ func (s *Server) cleanupRemovedDataResources(ctx context.Context, oldSpec, newSp
 			if _, exists := newSpec.Buckets[bucket]; exists {
 				continue
 			}
-			debtCtx, cancelDebt := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
-			recordErr := s.store.RecordS3PurgeDebt(debtCtx, bucket)
-			cancelDebt()
-			if recordErr != nil {
-				errs = append(errs, fmt.Errorf("record s3 purge debt for bucket %q: %w", bucket, recordErr))
-				continue
+			if purgeErr := s.purgeS3BucketWithDebt(ctx, bucket); purgeErr != nil {
+				errs = append(errs, purgeErr)
 			}
-			purgeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
-			purgeErr := s.s3Service.PurgeBucket(purgeCtx, bucket)
-			cancel()
-			if purgeErr != nil {
-				errs = append(errs, fmt.Errorf("purge s3 bucket %q: %w", bucket, purgeErr))
-				continue
-			}
-			clearCtx, cancelClear := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
-			clearErr := s.store.DeleteS3PurgeDebt(clearCtx, bucket)
-			cancelClear()
-			if clearErr != nil {
-				errs = append(errs, fmt.Errorf("clear s3 purge debt for bucket %q: %w", bucket, clearErr))
-			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Server) purgeS3BucketWithDebt(ctx context.Context, bucket string) error {
+	debtCtx, cancelDebt := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+	recordErr := s.store.RecordS3PurgeDebt(debtCtx, bucket)
+	cancelDebt()
+	if recordErr != nil {
+		return fmt.Errorf("record s3 purge debt for bucket %q: %w", bucket, recordErr)
+	}
+	purgeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+	purgeErr := s.s3Service.PurgeBucket(purgeCtx, bucket)
+	cancel()
+	if purgeErr != nil {
+		return fmt.Errorf("purge s3 bucket %q: %w", bucket, purgeErr)
+	}
+	clearCtx, cancelClear := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+	clearErr := s.store.DeleteS3PurgeDebt(clearCtx, bucket)
+	cancelClear()
+	if clearErr != nil {
+		return fmt.Errorf("clear s3 purge debt for bucket %q: %w", bucket, clearErr)
+	}
+	return nil
+}
+
+func (s *Server) reconcileS3BucketStorage(ctx context.Context) error {
+	if s.store == nil || s.s3Service == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	spec := s.currentSpec()
+	declared := make(map[string]struct{}, len(spec.Buckets))
+	for bucket := range spec.Buckets {
+		declared[bucket] = struct{}{}
+	}
+	listCtx, cancelList := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+	stored, err := s.s3Service.StoredBuckets(listCtx)
+	cancelList()
+	if err != nil {
+		return fmt.Errorf("list stored s3 buckets: %w", err)
+	}
+	var errs []error
+	for _, bucket := range stored {
+		if _, exists := declared[bucket]; exists {
+			continue
+		}
+		if purgeErr := s.purgeS3BucketWithDebt(ctx, bucket); purgeErr != nil {
+			errs = append(errs, fmt.Errorf("reconcile s3 bucket storage: %w", purgeErr))
 		}
 	}
 	return errors.Join(errs...)
