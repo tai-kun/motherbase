@@ -40,6 +40,8 @@ const (
 	defaultWasmCacheMaxBytes   = int64(256 << 20)
 	controlReadinessCacheTTL   = 2 * time.Second
 	controlReadinessProbeLimit = 500 * time.Millisecond
+	maxIsolateTimeoutMs        = 300000
+	defaultIsolateCPUMs        = 30000
 )
 
 // Options configures an isolate runtime server.
@@ -582,6 +584,16 @@ func (s *Server) serveInvocation(ctx context.Context, w http.ResponseWriter, r *
 		writeError(w, http.StatusBadRequest, "wasm-isolate bindings are not supported")
 		return
 	}
+	if cfg.TimeoutMs < 0 || cfg.TimeoutMs > maxIsolateTimeoutMs {
+		s.logger.Warn("invalid isolate timeout configuration", "workload", workload, "timeout_ms", cfg.TimeoutMs)
+		writeError(w, http.StatusBadGateway, "invalid timeout configuration")
+		return
+	}
+	if cfg.CPUMs < 0 || (cfg.Runtime == "wasm-isolate" && cfg.CPUMs > 0) {
+		s.logger.Warn("unsupported isolate cpu configuration", "workload", workload, "runtime", cfg.Runtime, "cpu_ms", cfg.CPUMs)
+		writeError(w, http.StatusBadGateway, "unsupported cpu configuration")
+		return
+	}
 	artifactPath, err := s.resolveArtifactForConfig(ctx, cfg)
 	if err != nil {
 		switch {
@@ -669,6 +681,7 @@ func (s *Server) acquireSemaphore(key string) (func(), bool) {
 	}
 }
 
+//nolint:unused // Package tests pin the configuration fingerprint contract through this helper.
 func semaphoreKey(cfg *protocol.IsolateRuntimeConfig) string {
 	return semaphoreKeyWithFingerprint(cfg.Workload, cfg.ArtifactDigest, configFingerprint(cfg))
 }
@@ -690,6 +703,7 @@ func configFingerprint(cfg *protocol.IsolateRuntimeConfig) string {
 		BindingNames      []string          `json:"binding_names"`
 		GatewayURL        string            `json:"gateway_url"`
 		TimeoutMs         int64             `json:"timeout_ms"`
+		CPUMs             int64             `json:"cpu_ms,omitempty"`
 		MaxResponseBytes  int64             `json:"max_response_bytes"`
 		MemoryLimitBytes  int64             `json:"memory_limit_bytes"`
 		AllowEgress       bool              `json:"allow_egress"`
@@ -705,6 +719,7 @@ func configFingerprint(cfg *protocol.IsolateRuntimeConfig) string {
 		BindingNames:      append([]string(nil), cfg.BindingNames...),
 		GatewayURL:        cfg.GatewayURL,
 		TimeoutMs:         cfg.TimeoutMs,
+		CPUMs:             cfg.CPUMs,
 		MaxResponseBytes:  cfg.MaxResponseBytes,
 		MemoryLimitBytes:  cfg.MemoryLimitBytes,
 		AllowEgress:       cfg.AllowEgress,

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -29,9 +30,13 @@ const (
 	workerdMemoryPoll        = 100 * time.Millisecond
 	maxWorkerdLogLine        = 64 << 10
 	workerdExitWait          = 2 * time.Second
+	workerdCPUPoll           = 10 * time.Millisecond
 )
 
-var errResponseTooLarge = errors.New("response too large")
+var (
+	errResponseTooLarge = errors.New("response too large")
+	errCPULimitExceeded = errors.New("cpu limit exceeded")
+)
 
 type workerdSlot struct {
 	mu        sync.Mutex
@@ -438,8 +443,10 @@ func (s *Server) monitorWorkerd(slot *workerdSlot, proc *workerdProcess, limit i
 
 func (s *Server) handleWorkerd(ctx context.Context, w http.ResponseWriter, r *http.Request, cfg *protocol.IsolateRuntimeConfig, artifactPath string, timeout time.Duration, configKey string) {
 	slot := s.slotForWorkload(cfg.Workload)
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	timeoutCtx, cancelTimeout := context.WithTimeout(ctx, timeout)
+	defer cancelTimeout()
+	reqCtx, cancelCause := context.WithCancelCause(timeoutCtx)
+	defer cancelCause(nil)
 	proc, err := s.ensureWorkerd(reqCtx, slot, configKey, cfg, artifactPath)
 	if err != nil {
 		if errors.Is(reqCtx.Err(), context.DeadlineExceeded) {
@@ -457,6 +464,22 @@ func (s *Server) handleWorkerd(ctx context.Context, w http.ResponseWriter, r *ht
 		return
 	}
 	defer s.touchWorkerdSlot(slot)
+	cpuLimitMs := cfg.CPUMs
+	if cpuLimitMs <= 0 {
+		cpuLimitMs = defaultIsolateCPUMs
+	}
+	var cpuExceeded atomic.Bool
+	cpuDone := make(chan struct{})
+	var cpuWG sync.WaitGroup
+	cpuWG.Add(1)
+	go func() {
+		defer cpuWG.Done()
+		s.watchWorkerdCPU(slot, proc, cpuLimitMs, &cpuExceeded, cancelCause, cpuDone)
+	}()
+	defer func() {
+		close(cpuDone)
+		cpuWG.Wait()
+	}()
 
 	requestPath := r.URL.EscapedPath()
 	if requestPath == "" {
@@ -475,12 +498,16 @@ func (s *Server) handleWorkerd(ctx context.Context, w http.ResponseWriter, r *ht
 	copyRequestHeaders(outReq.Header, r.Header, false)
 	resp, err := s.forwardClient.Do(outReq) //nolint:gosec // Forwards only to the per-process workerd loopback address.
 	if err != nil {
-		s.handleWorkerdTransportFailure(slot, proc, reqCtx, r, w, err)
+		s.handleWorkerdTransportFailure(slot, proc, reqCtx, r, w, err, &cpuExceeded)
 		return
 	}
 	defer func() {
 		_ = resp.Body.Close()
 	}()
+	if cpuExceeded.Load() {
+		writeError(w, http.StatusServiceUnavailable, "cpu limit exceeded")
+		return
+	}
 
 	maxResponse := cfg.MaxResponseBytes
 	if maxResponse <= 0 {
@@ -497,6 +524,10 @@ func (s *Server) handleWorkerd(ctx context.Context, w http.ResponseWriter, r *ht
 		return
 	}
 	if _, copyErr := copyResponseStream(w, resp.Body, maxResponse); copyErr != nil {
+		if cpuExceeded.Load() {
+			s.logger.Warn("workerd cpu limit exceeded during response", "workload", cfg.Workload)
+			panic(http.ErrAbortHandler)
+		}
 		if errors.Is(copyErr, errResponseTooLarge) {
 			s.logger.Warn("workerd response exceeded limit", "workload", cfg.Workload, "limit_bytes", maxResponse)
 			_ = resp.Body.Close()
@@ -547,7 +578,11 @@ func copyResponseStream(w http.ResponseWriter, body io.Reader, maxBytes int64) (
 	return writer.written, err
 }
 
-func (s *Server) handleWorkerdTransportFailure(slot *workerdSlot, proc *workerdProcess, reqCtx context.Context, r *http.Request, w http.ResponseWriter, err error) {
+func (s *Server) handleWorkerdTransportFailure(slot *workerdSlot, proc *workerdProcess, reqCtx context.Context, r *http.Request, w http.ResponseWriter, err error, cpuExceeded *atomic.Bool) {
+	if cpuExceeded != nil && cpuExceeded.Load() {
+		writeError(w, http.StatusServiceUnavailable, "cpu limit exceeded")
+		return
+	}
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
 		writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
@@ -568,6 +603,44 @@ func (s *Server) handleWorkerdTransportFailure(slot *workerdSlot, proc *workerdP
 	}
 	s.logger.Warn("workerd request failed", "workload", proc.workload, "error", err)
 	writeError(w, http.StatusBadGateway, "runtime request failed")
+}
+
+func (s *Server) watchWorkerdCPU(slot *workerdSlot, proc *workerdProcess, limitMs int64, exceeded *atomic.Bool, cancel context.CancelCauseFunc, done <-chan struct{}) {
+	baseline, err := processCPUTime(proc.pid)
+	if err != nil {
+		return
+	}
+	ticker := time.NewTicker(workerdCPUPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-proc.exited:
+			return
+		case <-ticker.C:
+			used, readErr := processCPUTime(proc.pid)
+			if readErr != nil {
+				if !proc.alive() {
+					return
+				}
+				continue
+			}
+			delta := used - baseline
+			if delta < 0 {
+				baseline = used
+				continue
+			}
+			if delta.Milliseconds() >= limitMs {
+				exceeded.Store(true)
+				s.logger.Warn("workerd cpu limit exceeded", "workload", proc.workload, "cpu_ms", delta.Milliseconds(), "limit_ms", limitMs)
+				proc.kill()
+				s.discardWorkerd(slot, proc)
+				cancel(errCPULimitExceeded)
+				return
+			}
+		}
+	}
 }
 
 func scanProcessLines(reader io.Reader, emit func(string)) {

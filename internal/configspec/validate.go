@@ -68,6 +68,13 @@ func (v *validator) add(path, message string) {
 	v.errs = append(v.errs, ValidationError{Path: path, Message: message})
 }
 
+const (
+	// DefaultTimeoutMs is the default per-request timeout for isolate runtimes.
+	DefaultTimeoutMs int64 = 30000
+	// MaxTimeoutMs is the maximum allowed per-request timeout for isolate runtimes.
+	MaxTimeoutMs int64 = 300000
+)
+
 // Validate checks a canonicalized spec against all structural, reference, and
 // M1 semantic configuration rules.
 func Validate(s *Spec) ValidationErrors {
@@ -481,6 +488,12 @@ func (v *validator) validateWorkloads(workloads map[string]WorkloadSpec) {
 		v.validateEgress(base+".egress", w.Egress)
 		v.validateSecrets(base, w.Secrets)
 		v.validateResources(base+".resources", w.Resources)
+		if (w.timeoutMsSet && w.TimeoutMs == 0) || w.TimeoutMs < 0 || w.TimeoutMs > MaxTimeoutMs {
+			v.add(base+".timeout_ms", fmt.Sprintf("must be between 1 and %d", MaxTimeoutMs))
+		}
+		if (w.timeoutMsSet || w.TimeoutMs != 0) && !isIsolateRuntime(w.Runtime) {
+			v.add(base+".timeout_ms", "is only supported for isolate runtimes")
+		}
 
 		for i := range w.Triggers {
 			trigger := w.Triggers[i]
@@ -967,8 +980,8 @@ func m1WorkloadErrors(base, name string, w *WorkloadSpec) ValidationErrors {
 		if w.Replicas != 1 {
 			add(".replicas", "isolate runtimes require replicas: 1 in M1")
 		}
-		if w.Resources.CPU != "" {
-			add(".resources.cpu", "CPU limits are not supported for isolate runtimes in M1")
+		if w.Runtime == "wasm-isolate" && w.Resources.CPU != "" {
+			add(".resources.cpu", "CPU limits are not supported for wasm-isolate in M1")
 		}
 		if !w.Egress.IsDeny() {
 			add(".egress", "isolate runtimes require egress: deny in M1")
