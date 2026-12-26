@@ -34,6 +34,7 @@ MotherBase は M1 のコア実装途中であり、リリース品質ではあ�
 - Web UI は `docs/tech_stack.md` が指定するスタックと完全には一致しておらず、技術選定の逸脱は未解消です（`docs/tech_stack.md` は承認待ちのため未変更です）。
 - `mise run dev` は Web UI の Vite 開発サーバーのみを起動します。バックエンドを同時に起動する統合開発タスクはありません。
 - TLS: `gateway.tls.mode` と ACME 設定（`gateway.tls.email` / `domains` / `storage_dir`）は制御プレーン起動時に固定され、変更は push 時に拒否されます（再起動・再配備が必要）。`custom` モード内での証明書・鍵ファイルのパス変更と内容の更新だけがライブ反映・再読込されます。自動 ACME の配備導線は M1 では限定的です。
+- 管理プレーンとワークロードは Host で分離されます。管理 API・認証エンドポイント・管理 UI・トークン管理は管理 Host でのみ提供され、ワークロード HTTP・S3 HTTP（`/s3/`）・内部 invoke は管理 Host 以外の Host でのみ提供されます（管理 Host ではこれらが 404、非管理 Host では管理ルートが 404 になります）。管理 Host は `gateway.admin_host`（明示設定時、ACME `domains` などの配信ドメインと重複不可）を優先し、未設定なら環境変数 `MOTHERBASE_PUBLIC_URL` のホスト部分、それも未設定なら `localhost` です。セッション・OIDC flow Cookie に `Domain` 属性は付けず、CSRF の Origin 検証はリクエスト Host ではなく管理 Host と比較します。
 - k3s: `mb init --runtime k3s` は既存クラスタへのマニフェスト適用のみで、自動インストール（`--install-k3s`）は無効化されています。`MOTHERBASE_PUBLIC_URL` は既定で `http://localhost` になり、公開 URL や TLS/ACME/443 の配線は別途設定が必要です（k3d は自動ポート選択に対応）。
 - `mise run e2e:k3d` は一時 k3d クラスタ上で、インストール、healthz/readyz、Web UI、Pod 分離・NetworkPolicy、CLI 認証、JS isolate（`workerd`）と JS Pod のデプロイ・Gateway 応答、シークレット/SQLite/KV リース/S3/ログ、世代 2 push と世代 1 ロールバックまでを検証します。実 k3s・TLS/ACME・マルチノードは対象外です。
 - `mise run e2e:render` は実 control / isolate-runner / workerd / 偽 OIDC サーバーを使い、`tests/browser/` の Playwright Test で全 Web UI 画面の描画・レイアウト・計算済みスタイル・操作・エラー表示を検証します。スクリーンショットのベースライン比較は Chromium プロジェクトのみで行い、Firefox / WebKit は DOM・レイアウト・計算済みスタイルを検証します。
@@ -109,7 +110,7 @@ mise run build:image
 mise run mb -- init --runtime k3d --image motherbase:dev
 ```
 
-`mise run build` で `dist/mb` を生成してから `build:image` を実行してください。`mb init` は `--host-port` を省略すると空きホストポートを自動選択し、`localhost` で待ち受ける URL と Bootstrap token を出力します。特定のポートを使う場合だけ `--host-port <port>` を指定します。他プロジェクトの k3d クラスタを指定・変更しないでください。
+`mise run build` で `dist/mb` を生成してから `build:image` を実行してください。`mb init` は `--host-port` を省略すると空きホストポートを自動選択し、管理 URL（`localhost` ホスト）とワークロード URL（`mb.localhost` ホスト）の両方と Bootstrap token を出力します。管理 UI・CLI・API 操作には管理 URL（`localhost`）を使います。特定のポートを使う場合だけ `--host-port <port>` を指定します。他プロジェクトの k3d クラスタを指定・変更しないでください。
 
 出力された URL をブラウザで開き、Bootstrap token と任意の管理者ユーザー名・8 文字以上のパスワードを入力して初期管理者を作成します（Bootstrap token は初期管理者作成専用で、セットアップ完了後は無効です）。初回の API トークンは、サインイン後の Web UI「API トークン」画面から作成できます。セットアップ前であれば CLI でも作成できます。
 

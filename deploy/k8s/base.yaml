@@ -357,6 +357,37 @@ spec:
     app.kubernetes.io/name: motherbase
   type: LoadBalancer
 ---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase
+  namespace: motherbase
+spec:
+  rules:
+    - host: localhost
+      http:
+        paths:
+          - backend:
+              service:
+                name: motherbase-control
+                port:
+                  number: 80
+            path: /
+            pathType: Prefix
+    - host: mb.localhost
+      http:
+        paths:
+          - backend:
+              service:
+                name: motherbase-control
+                port:
+                  number: 80
+            path: /
+            pathType: Prefix
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:

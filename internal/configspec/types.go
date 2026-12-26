@@ -102,6 +102,7 @@ type OIDC struct {
 
 // GatewaySpec configures the edge gateway.
 type GatewaySpec struct {
+	AdminHost       string                `yaml:"admin_host,omitempty" json:"admin_host,omitempty" jsonschema_description:"Optional admin plane host name without scheme or port. Management API, auth endpoints, and UI are served only on this host; workload routes, S3 HTTP, and invoke are served on non-admin hosts. Unset resolves to the MOTHERBASE_PUBLIC_URL host or localhost."`
 	TLS             TLSConfig             `yaml:"tls,omitempty" json:"tls,omitempty"`
 	CORS            CORSConfig            `yaml:"cors" json:"cors,omitempty"`
 	SecurityHeaders SecurityHeadersConfig `yaml:"security_headers,omitempty" json:"security_headers,omitempty"`

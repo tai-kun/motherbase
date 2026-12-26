@@ -272,6 +272,19 @@ func validAuthRole(role string) bool {
 }
 
 func (v *validator) validateGateway(g *GatewaySpec) {
+	if g.AdminHost != "" {
+		if !validAdminHost(g.AdminHost) {
+			v.add("gateway.admin_host", "must be a valid host name without scheme, port, path, or whitespace")
+		} else {
+			for _, domain := range g.TLS.Domains {
+				if adminHostMatchesDomain(g.AdminHost, domain) {
+					v.add("gateway.admin_host", fmt.Sprintf("must not overlap gateway delivery domain %q", domain))
+					break
+				}
+			}
+		}
+	}
+
 	switch g.TLS.Mode {
 	case "off":
 	case "custom":
@@ -330,6 +343,40 @@ func (v *validator) validateGateway(g *GatewaySpec) {
 			v.add("gateway.rate_limit.burst", "must not be negative")
 		}
 	}
+}
+
+func validAdminHost(raw string) bool {
+	h := strings.TrimSpace(raw)
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	if net.ParseIP(h) != nil {
+		return true
+	}
+	if strings.HasSuffix(h, ".") {
+		return false
+	}
+	for _, label := range strings.Split(h, ".") {
+		if !dnsLabelRE.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+func adminHostMatchesDomain(adminHost, domain string) bool {
+	h := strings.ToLower(strings.TrimSpace(adminHost))
+	d := strings.ToLower(strings.TrimSpace(domain))
+	if d == "" {
+		return false
+	}
+	if h == d {
+		return true
+	}
+	if base, ok := strings.CutPrefix(d, "*."); ok {
+		return strings.HasSuffix(h, "."+base)
+	}
+	return false
 }
 
 func (v *validator) validateDatabases(databases map[string]DatabaseSpec) {

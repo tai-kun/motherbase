@@ -23,6 +23,8 @@ const DEPLOY_TIMEOUT_MS = 180_000;
 const POLL_INTERVAL_MS = 1000;
 const KUBECTL_TIMEOUT_MS = 60_000;
 const HOST = "127.0.0.1";
+const ADMIN_HOST = "localhost";
+const WORKLOAD_HOST = "mb.localhost";
 const WORKLOAD_NAME = "e2e-js";
 const WORKLOAD_ROUTE = "/e2e-js";
 const POD_WORKLOAD_NAME = "e2e-pod";
@@ -635,7 +637,7 @@ async function fetchWithTimeout(url, options = {}) {
 }
 
 async function pollJsonStatus(port, path) {
-  const url = `http://${HOST}:${port}${path}`;
+  const url = `http://${ADMIN_HOST}:${port}${path}`;
   const deadline = Date.now() + POLL_TIMEOUT_MS;
   let lastFailure = "no response";
 
@@ -664,7 +666,7 @@ async function pollJsonStatus(port, path) {
 }
 
 async function pollWebUi(port) {
-  const url = `http://${HOST}:${port}/`;
+  const url = `http://${ADMIN_HOST}:${port}/`;
   const deadline = Date.now() + POLL_TIMEOUT_MS;
   let lastFailure = "no response";
 
@@ -684,9 +686,12 @@ async function pollWebUi(port) {
           const scriptPath =
             document.assetPaths.find((assetPath) => assetPath.endsWith(".js")) ??
             document.assetPaths[0];
-          const assetResponse = await fetchWithTimeout(`http://${HOST}:${port}${scriptPath}`, {
-            timeoutMs: 7000,
-          });
+          const assetResponse = await fetchWithTimeout(
+            `http://${ADMIN_HOST}:${port}${scriptPath}`,
+            {
+              timeoutMs: 7000,
+            },
+          );
           const assetBody = await assetResponse.text();
           const contentType = assetResponse.headers.get("content-type") || "";
           if (
@@ -892,7 +897,7 @@ async function pollWorkloadStatus(apiUrl, token, options) {
 }
 
 async function pollPublicResponse(port, path, expectedText) {
-  const url = `http://${HOST}:${port}${path}`;
+  const url = `http://${WORKLOAD_HOST}:${port}${path}`;
   const deadline = Date.now() + DEPLOY_TIMEOUT_MS;
   let lastFailure = "no response";
   while (Date.now() < deadline) {
@@ -1364,7 +1369,7 @@ async function main() {
       join(scratchDir, "bootstrap-token"),
       `${bootstrapToken}\n`,
     );
-    const apiUrl = `http://${HOST}:${port}`;
+    const apiUrl = `http://${ADMIN_HOST}:${port}`;
 
     await pollJsonStatus(port, "/healthz");
     await pollJsonStatus(port, "/readyz");
@@ -1415,7 +1420,38 @@ async function main() {
     verifyIsolateRunnerAccessRejected(kubeconfigPath);
     await pollPublicResponse(port, WORKLOAD_ROUTE, "e2e-js-v1");
     await pollPublicResponse(port, POD_WORKLOAD_ROUTE, "e2e-pod-v1");
-    console.log("e2e: isolate workerd and js-pod workloads deployed and isolated");
+    const uiOnWorkloadHost = await fetchWithTimeout(`http://${WORKLOAD_HOST}:${port}/`);
+    if (uiOnWorkloadHost.status !== 404) {
+      throw new Error(
+        `admin UI on workload host returned HTTP ${uiOnWorkloadHost.status}, expected 404`,
+      );
+    }
+    const apiOnWorkloadHost = await fetchWithTimeout(
+      `http://${WORKLOAD_HOST}:${port}/motherbase.v1.ConfigService/GetConfig`,
+      {
+        body: "{}",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiToken}`,
+          "Connect-Protocol-Version": "1",
+        },
+      },
+    );
+    if (apiOnWorkloadHost.status !== 404) {
+      throw new Error(
+        `management API on workload host returned HTTP ${apiOnWorkloadHost.status}, expected 404`,
+      );
+    }
+    const workloadOnAdminHost = await fetchWithTimeout(
+      `http://${ADMIN_HOST}:${port}${WORKLOAD_ROUTE}`,
+    );
+    if (workloadOnAdminHost.status !== 404) {
+      throw new Error(
+        `workload route on admin host returned HTTP ${workloadOnAdminHost.status}, expected 404`,
+      );
+    }
+    console.log("e2e: isolate workerd and js-pod workloads deployed and isolated by host");
 
     verifySecretCli(apiUrl, apiToken);
     await verifyDataPlane(apiUrl, apiToken);
@@ -1498,7 +1534,7 @@ async function main() {
     throw primaryError;
   }
   console.log(
-    `e2e:k3d passed: install, auth, workerd/pod workloads, data plane, rollback on ${HOST}:${port}`,
+    `e2e:k3d passed: install, auth, workerd/pod workloads, data plane, rollback on admin ${ADMIN_HOST}:${port} / workloads ${WORKLOAD_HOST}:${port}`,
   );
 }
 
