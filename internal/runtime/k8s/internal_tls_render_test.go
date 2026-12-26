@@ -152,7 +152,6 @@ func TestRenderWorkloadNetworkPolicyEgressToControlIsTLSOnly(t *testing.T) {
 	// Act
 	targeted := false
 	foundTLS := false
-	foundPlaintext := false
 	for i := range policy.Spec.Egress {
 		rule := &policy.Spec.Egress[i]
 		targetsControl := false
@@ -175,11 +174,13 @@ func TestRenderWorkloadNetworkPolicyEgressToControlIsTLSOnly(t *testing.T) {
 				continue
 			}
 			value := port.Port.IntValue()
+			// No internal flow reaches the control plane over plaintext 8080
+			// when the internal TLS listener is enabled.
+			if value == int(defaultControlPlanePort) {
+				t.Fatalf("workload NetworkPolicy egress to control allows the plaintext port %d; workload traffic must use the internal TLS port only", value)
+			}
 			if value == int(defaultControlPlaneTLSPort) {
 				foundTLS = true
-			}
-			if value == int(defaultControlPlanePort) {
-				foundPlaintext = true
 			}
 		}
 	}
@@ -191,7 +192,51 @@ func TestRenderWorkloadNetworkPolicyEgressToControlIsTLSOnly(t *testing.T) {
 	if !foundTLS {
 		t.Fatalf("workload NetworkPolicy egress to control does not allow the internal TLS port %d", defaultControlPlaneTLSPort)
 	}
+}
+
+func TestRenderWorkloadNetworkPolicyEgressKeepsPlaintextPortWithoutTLS(t *testing.T) {
+	// Arrange: plain-http control plane URL keeps the legacy plaintext egress
+	// (the 8080 removal is scoped to TLS-enabled rendering).
+	objects := internalTLSRenderObjects(t, &RenderOptions{ControlPlaneURL: "http://motherbase-control"})
+	policy := internalTLSFindNetworkPolicy(t, objects, NetworkPolicyName("worker"))
+
+	// Act
+	foundPlaintext := false
+	foundTLS := false
+	for i := range policy.Spec.Egress {
+		rule := &policy.Spec.Egress[i]
+		targetsControl := false
+		for j := range rule.To {
+			peer := &rule.To[j]
+			if peer.PodSelector == nil {
+				continue
+			}
+			if peer.PodSelector.MatchLabels[managedComponentLabel] == defaultControlPlaneComponent {
+				targetsControl = true
+			}
+		}
+		if !targetsControl {
+			continue
+		}
+		for k := range rule.Ports {
+			port := &rule.Ports[k]
+			if port.Port == nil {
+				continue
+			}
+			switch port.Port.IntValue() {
+			case int(defaultControlPlanePort):
+				foundPlaintext = true
+			case int(defaultControlPlaneTLSPort):
+				foundTLS = true
+			}
+		}
+	}
+
+	// Assert
 	if !foundPlaintext {
-		t.Fatal("workload NetworkPolicy egress to control lost the TCP 8080 rule required alongside the TLS port")
+		t.Fatal("workload NetworkPolicy egress to control lost the TCP 8080 rule for non-TLS rendering")
+	}
+	if foundTLS {
+		t.Fatalf("workload NetworkPolicy egress to control allows the TLS port %d although the control plane URL is plaintext", defaultControlPlaneTLSPort)
 	}
 }
