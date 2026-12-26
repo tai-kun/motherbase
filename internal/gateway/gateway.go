@@ -81,7 +81,7 @@ type Options struct {
 	Logger         *slog.Logger
 	Now            func() time.Time
 	TrustedProxies func() []string
-	// AdminHost pins the management plane to this host. Empty disables host separation.
+	// AdminHost pins the management plane to this host. Empty defaults to localhost.
 	AdminHost string
 	// AdminHostFunc resolves the admin host dynamically; it takes precedence over AdminHost.
 	AdminHostFunc func() string
@@ -300,9 +300,17 @@ func (g *Gateway) serve(raw http.ResponseWriter, tracked *responseTracker, r *ht
 
 func (g *Gateway) configuredAdminHost() string {
 	if g.adminHostFunc != nil {
-		return strings.ToLower(strings.TrimSpace(g.adminHostFunc()))
+		return normalizeDefaultAdminHost(g.adminHostFunc())
 	}
-	return strings.ToLower(strings.TrimSpace(g.adminHost))
+	return normalizeDefaultAdminHost(g.adminHost)
+}
+
+func normalizeDefaultAdminHost(raw string) string {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	if h == "" {
+		return "localhost"
+	}
+	return h
 }
 
 func hostBareName(host string) string {
