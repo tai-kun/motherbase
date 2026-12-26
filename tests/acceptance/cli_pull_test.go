@@ -207,7 +207,7 @@ func TestAcceptanceCLIPullRoundTrip(t *testing.T) {
 
 	// Act: push
 	code, stdout, stderr := runCLI(t, workDir,
-		"--api-url", env.baseURL, "--token", env.adminToken,
+		"--api-url", env.adminBaseURL, "--token", env.adminToken,
 		"push", "-f", "point/to/motherbase.yaml", "-m", "v1")
 	if code != 0 {
 		t.Fatalf("mb push v1: code=%d stdout=%q stderr=%q", code, stdout, stderr)
@@ -221,7 +221,7 @@ func TestAcceptanceCLIPullRoundTrip(t *testing.T) {
 
 	// Act: pull
 	code, _, stderr = runCLI(t, workDir,
-		"--api-url", env.baseURL, "--token", env.adminToken,
+		"--api-url", env.adminBaseURL, "--token", env.adminToken,
 		"pull", "-o", "pulled.yaml")
 	if code != 0 {
 		t.Fatalf("mb pull: code=%d stderr=%q", code, stderr)

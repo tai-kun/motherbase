@@ -117,7 +117,7 @@ func TestGatewayRoutesManagementAndDataPlanesByAdminHost(t *testing.T) {
 	handler := env.srv.Handler()
 
 	serve := func(host, method, path string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "http://"+host+path, nil)
+		req := httptest.NewRequest(method, "http://"+host+path, http.NoBody)
 		req.Host = host
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
