@@ -1,11 +1,7 @@
-import type {
-  HostMetrics,
-  ConfigRevision,
-  WorkloadStatus,
-  MotherbaseClients,
-} from "@motherbase/api";
+import type { MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
-import { For, Show, onSettled, createMemo, createSignal } from "solid-js";
+import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
 import {
@@ -19,6 +15,12 @@ import {
 } from "../_format.js";
 import { runtimeLabel, visibilityLabel, workloadStatusInfo } from "../_labels.js";
 import { appendHistory } from "../_metrics.js";
+import {
+  queryDataOrNull,
+  configQueryOptions,
+  workloadsQueryOptions,
+  hostMetricsQueryOptions,
+} from "../_queries.js";
 import { routeToHash } from "../_routing.js";
 import { summarizeWorkloads, workloadStatusLabel } from "../_workloads.js";
 import { CpuHistoryChart } from "../components/cpu-history-chart.js";
@@ -29,6 +31,7 @@ import styles from "./overview.module.css";
 
 export interface OverviewPageProps {
   readonly clients: MotherbaseClients;
+  readonly onOpenConfig?: (() => void) | undefined;
 }
 
 interface ProgressBarProps {
@@ -70,87 +73,55 @@ function ProgressBar(props: ProgressBarProps): JSX.Element {
 
 /** ホスト状態・ワークロード概要・設定リビジョンを表示します。 */
 export function OverviewPage(props: OverviewPageProps): JSX.Element {
-  const [metrics, setMetrics] = createSignal<HostMetrics | null>(null);
   const [history, setHistory] = createSignal<number[]>([]);
-  const [metricsError, setMetricsError] = createSignal<string | null>(null);
-
-  const [workloads, setWorkloads] = createSignal<WorkloadStatus[] | null>(null);
-  const [workloadsError, setWorkloadsError] = createSignal<string | null>(null);
-  const [workloadsLoading, setWorkloadsLoading] = createSignal(true);
-
-  const [config, setConfig] = createSignal<ConfigRevision | null>(null);
-  const [configError, setConfigError] = createSignal<string | null>(null);
-  const [configLoading, setConfigLoading] = createSignal(true);
-
   const [refreshing, setRefreshing] = createSignal(false);
 
-  const fetchMetrics = async (): Promise<void> => {
-    try {
-      const response = await props.clients.host.getHostMetrics({});
-      setMetricsError(null);
-      const nextMetrics = response.metrics;
-      if (nextMetrics === undefined) {
-        setMetricsError("ホストメトリクスを取得できませんでした。");
+  const metricsQuery = useQuery(() => ({
+    ...hostMetricsQueryOptions(props.clients),
+    refetchInterval: 3000,
+    refetchIntervalInBackground: true,
+  }));
+  const workloadsQuery = useQuery(() => workloadsQueryOptions(props.clients));
+  const configQuery = useQuery(() => configQueryOptions(props.clients));
 
+  let lastMetricsStamp = -1;
+  createEffect(
+    () => {
+      if (!metricsQuery.isSuccess) {
+        return null;
+      }
+
+      return {
+        stamp: metricsQuery.dataUpdatedAt,
+        cpuPercent: metricsQuery.data.cpuPercent,
+      };
+    },
+    (sample) => {
+      if (sample === null || sample.stamp === lastMetricsStamp) {
         return;
       }
-      setMetrics(nextMetrics);
-      setHistory((previous) => appendHistory(previous, nextMetrics.cpuPercent));
-    } catch (error) {
-      setMetricsError(describeError(error));
-    }
-  };
+      lastMetricsStamp = sample.stamp;
+      setHistory((previous) => appendHistory(previous, sample.cpuPercent));
+    },
+  );
 
-  const fetchWorkloads = async (): Promise<void> => {
-    setWorkloadsLoading(true);
-    try {
-      const response = await props.clients.workloads.listWorkloads({});
-      setWorkloads(response.workloads);
-      setWorkloadsError(null);
-    } catch (error) {
-      setWorkloadsError(describeError(error));
-    } finally {
-      setWorkloadsLoading(false);
-    }
-  };
-
-  const fetchConfig = async (): Promise<void> => {
-    setConfigLoading(true);
-    try {
-      const response = await props.clients.config.getConfig({});
-      setConfig(response.config ?? null);
-      setConfigError(null);
-    } catch (error) {
-      setConfigError(describeError(error));
-    } finally {
-      setConfigLoading(false);
-    }
-  };
-
-  onSettled(() => {
-    let disposed = false;
-    const poll = async (): Promise<void> => {
-      if (disposed) {
-        return;
-      }
-      await fetchMetrics();
-    };
-    void poll();
-    const interval = setInterval(() => {
-      void poll();
-    }, 3000);
-    void fetchWorkloads();
-    void fetchConfig();
-
-    return () => {
-      disposed = true;
-      clearInterval(interval);
-    };
-  });
+  const metrics = () => queryDataOrNull(metricsQuery);
+  const metricsError = () => (metricsQuery.isError ? describeError(metricsQuery.error) : null);
+  const workloads = () => queryDataOrNull(workloadsQuery);
+  const workloadsError = () =>
+    workloadsQuery.isError ? describeError(workloadsQuery.error) : null;
+  const workloadsLoading = () => workloadsQuery.isFetching;
+  const config = () => queryDataOrNull(configQuery);
+  const configError = () => (configQuery.isError ? describeError(configQuery.error) : null);
+  const configLoading = () => configQuery.isPending;
 
   const handleRefresh = async (): Promise<void> => {
     setRefreshing(true);
-    await Promise.all([fetchMetrics(), fetchWorkloads(), fetchConfig()]);
+    await Promise.allSettled([
+      metricsQuery.refetch(),
+      workloadsQuery.refetch(),
+      configQuery.refetch(),
+    ]);
     setRefreshing(false);
   };
 
@@ -300,7 +271,10 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
               </Show>
             }
           >
-            <ErrorState message={metricsError() ?? ""} onRetry={() => void fetchMetrics()} />
+            <ErrorState
+              message={metricsError() ?? ""}
+              onRetry={() => void metricsQuery.refetch()}
+            />
           </Show>
         </div>
       </section>
@@ -318,14 +292,17 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
               type="button"
               class={[shared["button"], shared["buttonSmall"]]}
               disabled={workloadsLoading()}
-              onClick={() => void fetchWorkloads()}
+              onClick={() => void workloadsQuery.refetch()}
             >
               再読み込み
             </button>
           </div>
           <div class={shared["cardBody"]}>
             <Show when={workloadsError()}>
-              <ErrorState message={workloadsError() ?? ""} onRetry={() => void fetchWorkloads()} />
+              <ErrorState
+                message={workloadsError() ?? ""}
+                onRetry={() => void workloadsQuery.refetch()}
+              />
             </Show>
             <Show when={workloads()}>
               {(items) => (
@@ -393,6 +370,11 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
               type="button"
               class={[shared["button"], shared["buttonSmall"]]}
               onClick={() => {
+                if (props.onOpenConfig !== undefined) {
+                  props.onOpenConfig();
+
+                  return;
+                }
                 window.location.hash = routeToHash("config");
               }}
             >
@@ -401,7 +383,10 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
           </div>
           <div class={shared["cardBody"]}>
             <Show when={configError()}>
-              <ErrorState message={configError() ?? ""} onRetry={() => void fetchConfig()} />
+              <ErrorState
+                message={configError() ?? ""}
+                onRetry={() => void configQuery.refetch()}
+              />
             </Show>
             <Show
               when={config()}

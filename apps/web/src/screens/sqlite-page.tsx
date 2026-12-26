@@ -6,10 +6,17 @@ import type {
   MotherbaseClients,
 } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
-import { For, Show, onSettled, createMemo, createSignal } from "solid-js";
+import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
 import { formatBytes, formatTimestamp } from "../_format.js";
+import {
+  queryDataOrNull,
+  createQueryError,
+  tablesQueryOptions,
+  databasesQueryOptions,
+} from "../_queries.js";
 import {
   classifySql,
   parseQueryRows,
@@ -42,15 +49,26 @@ const SQLITE_EXTENSIONS = "fts5, sqlite-vec（常時有効・読み取り専用�
 
 /** SQLite データベースの参照・クエリ・Exec・削除を行う画面です。 */
 export function SqlitePage(props: SqlitePageProps): JSX.Element {
-  const [databases, setDatabases] = createSignal<DatabaseInfo[] | null>(null);
-  const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal<string | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
-
   const [selectedName, setSelectedName] = createSignal<string | null>(null);
-  const [tables, setTables] = createSignal<TableInfo[] | null>(null);
-  const [tablesLoading, setTablesLoading] = createSignal(false);
-  const [tablesError, setTablesError] = createSignal<string | null>(null);
+
+  const databasesQuery = useQuery(() => databasesQueryOptions(props.clients));
+  const databasesErrorBanner = createQueryError(databasesQuery);
+  const tablesQuery = useQuery(() => {
+    const database = selectedName();
+
+    return {
+      ...tablesQueryOptions(props.clients, database ?? ""),
+      enabled: database !== null,
+    };
+  });
+
+  const databases = () => queryDataOrNull(databasesQuery);
+  const loading = () => databasesQuery.isFetching;
+  const error = () => (databasesQuery.isError ? describeError(databasesQuery.error) : null);
+  const tables = () => queryDataOrNull(tablesQuery);
+  const tablesLoading = () => selectedName() !== null && tablesQuery.isPending;
+  const tablesError = () => (tablesQuery.isError ? describeError(tablesQuery.error) : null);
 
   const [sql, setSql] = createSignal("");
   const [busy, setBusy] = createSignal<"query" | "exec" | null>(null);
@@ -64,8 +82,38 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
   const [deleteBusy, setDeleteBusy] = createSignal(false);
   const [deleteError, setDeleteError] = createSignal<string | null>(null);
 
-  const [tablesRequestSeq, setTablesRequestSeq] = createSignal(0);
   const [resultRequestSeq, setResultRequestSeq] = createSignal(0);
+
+  createEffect(
+    () => {
+      if (!databasesQuery.isSuccess) {
+        return null;
+      }
+      const list = databasesQuery.data;
+      const current = selectedName();
+      const stillExists = current !== null && list.some((item) => item.name === current);
+
+      return {
+        current,
+        nextName: stillExists ? current : (list[0]?.name ?? null),
+      };
+    },
+    (selection) => {
+      if (selection === null || selection.nextName === selection.current) {
+        return;
+      }
+      setResultRequestSeq((previous) => previous + 1);
+      setBusy(null);
+      setConfirmExec(null);
+      setQueryResult(null);
+      setExecResult(null);
+      setResultKind(null);
+      setResultError(null);
+      setSql("");
+      setNotice(null);
+      setSelectedName(selection.nextName);
+    },
+  );
 
   const selectedDatabase = createMemo(() => {
     const name = selectedName();
@@ -79,70 +127,21 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
     return result === null ? [] : parseQueryRows(result.rowsJson);
   });
 
-  const loadTables = async (database: string): Promise<void> => {
-    const requestId = tablesRequestSeq() + 1;
-    setTablesRequestSeq(requestId);
-    const isCurrent = (): boolean =>
-      requestId === tablesRequestSeq() && selectedName() === database;
-    setTables(null);
-    setTablesError(null);
-    setTablesLoading(true);
-    try {
-      const response = await props.clients.sqlite.listTables({ database });
-      if (isCurrent()) {
-        setTables(response.tables);
-      }
-    } catch (error_) {
-      if (isCurrent()) {
-        setTablesError(describeError(error_));
-      }
-    } finally {
-      if (isCurrent()) {
-        setTablesLoading(false);
-      }
+  const refreshDatabases = async (): Promise<void> => {
+    const previous = selectedName();
+    const result = await databasesQuery.refetch();
+    if (!result.isSuccess) {
+      return;
+    }
+    const current = selectedName();
+    if (
+      previous !== null &&
+      current === previous &&
+      result.data.some((item) => item.name === current)
+    ) {
+      await tablesQuery.refetch();
     }
   };
-
-  const loadDatabases = async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const response = await props.clients.sqlite.listDatabases({});
-      setDatabases(response.databases);
-      setError(null);
-      const current = selectedName();
-      const stillExists =
-        current !== null && response.databases.some((item) => item.name === current);
-      const nextName = stillExists ? current : (response.databases[0]?.name ?? null);
-      if (nextName !== current) {
-        setResultRequestSeq((previous) => previous + 1);
-        setBusy(null);
-        setConfirmExec(null);
-        setQueryResult(null);
-        setExecResult(null);
-        setResultKind(null);
-        setResultError(null);
-        setSql("");
-        setNotice(null);
-      }
-      setSelectedName(nextName);
-      if (nextName === null) {
-        setTablesRequestSeq((previous) => previous + 1);
-        setTables(null);
-        setTablesError(null);
-        setTablesLoading(false);
-      } else {
-        await loadTables(nextName);
-      }
-    } catch (error_) {
-      setError(describeError(error_));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  onSettled(() => {
-    void loadDatabases();
-  });
 
   const handleSelectDatabase = (database: DatabaseInfo): void => {
     if (selectedName() === database.name) {
@@ -158,7 +157,6 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
     setExecResult(null);
     setResultKind(null);
     setSql("");
-    void loadTables(database.name);
   };
 
   const runQuery = async (): Promise<void> => {
@@ -290,7 +288,7 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
         text: `データベース「${target.name}」を削除しました。`,
         tone: "success",
       });
-      await loadDatabases();
+      await refreshDatabases();
     } catch (error_) {
       setDeleteError(describeError(error_));
     } finally {
@@ -317,7 +315,7 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
             type="button"
             class={shared["button"]}
             disabled={loading()}
-            onClick={() => void loadDatabases()}
+            onClick={() => void refreshDatabases()}
           >
             {loading() ? "更新中…" : "更新"}
           </button>
@@ -331,9 +329,9 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
           </Banner>
         )}
       </Show>
-      <Show when={error() !== null && databases() !== null}>
-        <Banner tone="error" onDismiss={() => setError(null)}>
-          {error()}
+      <Show when={databasesErrorBanner.message() !== null && databases() !== null}>
+        <Banner tone="error" onDismiss={databasesErrorBanner.dismiss}>
+          {databasesErrorBanner.message()}
         </Banner>
       </Show>
 
@@ -344,7 +342,7 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
             when={error() !== null && databases() === null}
             fallback={<LoadingState label="データベースを取得しています…" />}
           >
-            <ErrorState message={error() ?? ""} onRetry={() => void loadDatabases()} />
+            <ErrorState message={error() ?? ""} onRetry={() => void refreshDatabases()} />
           </Show>
         }
       >
@@ -495,16 +493,14 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                     </p>
                   </div>
                   <Show when={selectedName()}>
-                    {(name) => (
-                      <button
-                        type="button"
-                        class={[shared["button"], shared["buttonSmall"]]}
-                        disabled={tablesLoading()}
-                        onClick={() => void loadTables(name())}
-                      >
-                        再読み込み
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      class={[shared["button"], shared["buttonSmall"]]}
+                      disabled={tablesLoading()}
+                      onClick={() => void tablesQuery.refetch()}
+                    >
+                      再読み込み
+                    </button>
                   </Show>
                 </div>
                 <div class={shared["cardBody"]}>
@@ -512,9 +508,8 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                     <ErrorState
                       message={tablesError() ?? ""}
                       onRetry={() => {
-                        const name = selectedName();
-                        if (name !== null) {
-                          void loadTables(name);
+                        if (selectedName() !== null) {
+                          void tablesQuery.refetch();
                         }
                       }}
                     />

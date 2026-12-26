@@ -1,6 +1,7 @@
 import type { LogEntry, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
-import { For, Show, onSettled, createMemo, createSignal } from "solid-js";
+import { useQuery } from "@tanstack/solid-query";
+import { For, Show, untrack, onSettled, createMemo, createEffect, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
 import { formatTimestamp } from "../_format.js";
@@ -15,6 +16,13 @@ import {
   LogStreamManager,
 } from "../_log-buffer.js";
 import type { LiveMode, LogStreamStatus } from "../_log-buffer.js";
+import {
+  queryDataOrNull,
+  LOGS_HISTORY_LIMIT,
+  workloadsQueryOptions,
+  logsHistoryQueryOptions,
+} from "../_queries.js";
+import type { LogsHistoryFilters } from "../_queries.js";
 import { Badge, Banner, EmptyState, LoadingState } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
@@ -24,11 +32,14 @@ export interface LogsPageProps {
   readonly clients: MotherbaseClients;
 }
 
-const HISTORY_LIMIT = 200;
-
 /** 構造化ログの検索・ライブ追尾を行う画面です。 */
 export function LogsPage(props: LogsPageProps): JSX.Element {
-  const [workloadOptions, setWorkloadOptions] = createSignal<string[]>([]);
+  const workloadsQuery = useQuery(() => workloadsQueryOptions(props.clients));
+  const workloadOptions = createMemo(() => {
+    const workloads = queryDataOrNull(workloadsQuery);
+
+    return workloads === null ? [] : workloads.map((workload) => workload.name);
+  });
   const [workloadInput, setWorkloadInput] = createSignal("");
   const [levelInput, setLevelInput] = createSignal("");
   const [queryInput, setQueryInput] = createSignal("");
@@ -39,7 +50,7 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
 
   const [entries, setEntries] = createSignal<LogEntry[]>([]);
   const [lastSeenId, setLastSeenId] = createSignal(0n);
-  const [historyLoading, setHistoryLoading] = createSignal(false);
+  const [historyLoading, setHistoryLoading] = createSignal(true);
   const [historyError, setHistoryError] = createSignal<string | null>(null);
 
   const [liveMode, setLiveMode] = createSignal<LiveMode>("off");
@@ -47,6 +58,15 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
   const [streamStatus, setStreamStatus] = createSignal<LogStreamStatus>({ state: "idle" });
   const [expandedIds, setExpandedIds] = createSignal<ReadonlySet<string>>(new Set<string>());
   const [historyRequestSeq, setHistoryRequestSeq] = createSignal(0);
+
+  const [pendingHistoryFilters, setPendingHistoryFilters] = createSignal<LogsHistoryFilters>({
+    level: "",
+    query: "",
+    workload: "",
+  });
+  const historyQuery = useQuery(() =>
+    logsHistoryQueryOptions(props.clients, historyRequestSeq(), pendingHistoryFilters()),
+  );
 
   const manager = new LogStreamManager({
     watch: (afterId, signal, onOpen) =>
@@ -72,57 +92,110 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
     },
   });
 
-  const loadHistory = async (): Promise<void> => {
-    const requestId = historyRequestSeq() + 1;
-    setHistoryRequestSeq(requestId);
-    const workload = workloadInput();
-    const level = levelInput();
-    const query = queryInput().trim();
-    setAppliedWorkload(workload);
-    setAppliedLevel(level);
-    setAppliedQuery(query);
-    setHistoryLoading(true);
-    setHistoryError(null);
-    setExpandedIds(new Set<string>());
-    try {
-      const response = await props.clients.logs.listLogs({
-        level,
-        limit: HISTORY_LIMIT,
-        query,
-        afterId: 0n,
-        beforeId: 0n,
-        workload,
-      });
-      if (requestId !== historyRequestSeq()) {
-        return;
-      }
-      setEntries(response.entries);
-      setLastSeenId(maxLogId(response.entries, 0n));
-    } catch (error) {
-      if (requestId === historyRequestSeq()) {
-        setHistoryError(describeError(error));
-      }
-    } finally {
-      if (requestId === historyRequestSeq()) {
-        setHistoryLoading(false);
-      }
+  let syncedToken = -1;
+  let handledErrorAt = -1;
+  const [pendingHistory, setPendingHistory] = createSignal<{
+    readonly token: number;
+    readonly resolve: () => void;
+  } | null>(null);
+  const finishHistory = (token: number): void => {
+    const current = pendingHistory();
+    if (current?.token === token) {
+      setPendingHistory(null);
+      current.resolve();
     }
   };
 
-  onSettled(() => {
-    void loadHistory();
-    void props.clients.workloads
-      .listWorkloads({})
-      .then((response) => {
-        setWorkloadOptions(response.workloads.map((workload) => workload.name));
-      })
-      .catch(() => {
-        setWorkloadOptions([]);
-      });
+  createEffect(
+    () => {
+      const token = historyRequestSeq();
+      if (historyQuery.isError) {
+        return {
+          kind: "error" as const,
+          token,
+          errorUpdatedAt: historyQuery.errorUpdatedAt,
+        };
+      }
+      if (historyQuery.isSuccess) {
+        return {
+          kind: "success" as const,
+          token,
+          dataUpdatedAt: historyQuery.dataUpdatedAt,
+        };
+      }
 
-    return () => {
-      manager.dispose();
-    };
+      return null;
+    },
+    (result) => {
+      if (result === null) {
+        return;
+      }
+      if (result.kind === "error") {
+        if (result.errorUpdatedAt === handledErrorAt) {
+          return;
+        }
+        handledErrorAt = result.errorUpdatedAt;
+        const filters = untrack(() => pendingHistoryFilters());
+        setAppliedWorkload(filters.workload);
+        setAppliedLevel(filters.level);
+        setAppliedQuery(filters.query);
+        const error = untrack(() => historyQuery.error);
+        setHistoryError(describeError(error));
+        setHistoryLoading(false);
+        finishHistory(result.token);
+        return;
+      }
+      if (syncedToken === result.token) {
+        return;
+      }
+      untrack(() => {
+        const payload = historyQuery.data;
+        if (payload.requestId !== result.token) {
+          return;
+        }
+        syncedToken = result.token;
+        const received = payload.entries.map((entry) => ({ ...entry }));
+        setAppliedWorkload(payload.filters.workload);
+        setAppliedLevel(payload.filters.level);
+        setAppliedQuery(payload.filters.query);
+        setEntries(received);
+        setLastSeenId(maxLogId(received, 0n));
+        setHistoryLoading(false);
+        setHistoryError(null);
+        finishHistory(result.token);
+      });
+    },
+  );
+
+  const loadHistory = async (): Promise<void> => {
+    const workload = workloadInput();
+    const level = levelInput();
+    const query = queryInput().trim();
+    const token = historyRequestSeq() + 1;
+    setPendingHistoryFilters({
+      level,
+      query,
+      workload,
+    });
+    setHistoryRequestSeq(token);
+    setHistoryLoading(true);
+    setHistoryError(null);
+    setExpandedIds(new Set<string>());
+    const previous = pendingHistory();
+    if (previous !== null) {
+      setPendingHistory(null);
+      previous.resolve();
+    }
+    await new Promise<void>((resolve) => {
+      setPendingHistory({
+        token,
+        resolve,
+      });
+    });
+  };
+
+  onSettled(() => () => {
+    manager.dispose();
   });
 
   const stopLive = (): void => {
@@ -226,7 +299,7 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
               フィルターとライブ追尾
             </h2>
             <p class={shared["cardSubtitle"]}>
-              履歴は最大 {HISTORY_LIMIT} 件、ライブバッファーは最大 {LOG_BUFFER_LIMIT}{" "}
+              履歴は最大 {LOGS_HISTORY_LIMIT} 件、ライブバッファーは最大 {LOG_BUFFER_LIMIT}{" "}
               件を保持します。
             </p>
           </div>

@@ -1,9 +1,11 @@
 import type { SecretMetadata, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
-import { For, Show, onSettled, createSignal } from "solid-js";
+import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
 import { formatTimestamp } from "../_format.js";
+import { queryDataOrNull, secretsQueryOptions } from "../_queries.js";
 import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
@@ -21,10 +23,12 @@ interface PageNotice {
 
 /** シークレットのメタデータ表示・設定・ローテーション・削除を行う画面です。 */
 export function SecretsPage(props: SecretsPageProps): JSX.Element {
-  const [secrets, setSecrets] = createSignal<SecretMetadata[] | null>(null);
-  const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal<string | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
+
+  const secretsQuery = useQuery(() => secretsQueryOptions(props.clients));
+  const secrets = () => queryDataOrNull(secretsQuery);
+  const loading = () => secretsQuery.isFetching;
+  const error = () => (secretsQuery.isError ? describeError(secretsQuery.error) : null);
 
   const [name, setName] = createSignal("");
   const [value, setValue] = createSignal("");
@@ -36,21 +40,8 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
   const [deleteError, setDeleteError] = createSignal<string | null>(null);
 
   const loadSecrets = async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const response = await props.clients.secrets.listSecrets({});
-      setSecrets(response.secrets);
-      setError(null);
-    } catch (error_) {
-      setError(describeError(error_));
-    } finally {
-      setLoading(false);
-    }
+    await secretsQuery.refetch();
   };
-
-  onSettled(() => {
-    void loadSecrets();
-  });
 
   const handleSave = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
@@ -240,7 +231,7 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
           <span class={shared["muted"]}>{secrets()?.length ?? 0} 件</span>
         </div>
         <div class={shared["cardBody"]}>
-          <Show when={error()}>
+          <Show when={error() !== null}>
             <ErrorState message={error() ?? ""} onRetry={() => void loadSecrets()} />
           </Show>
           <Show when={secrets() !== null}>

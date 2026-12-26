@@ -1,12 +1,20 @@
-import type { Artifact, ConfigRevision, WorkloadStatus, MotherbaseClients } from "@motherbase/api";
+import type { ConfigRevision, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
-import { For, Show, onSettled, createMemo, createSignal } from "solid-js";
+import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { validateArtifactUpload, resolveArtifactMediaType } from "../_artifacts.js";
 import { ElementRef } from "../_element-ref.js";
 import { describeError, isConflictError } from "../_errors.js";
 import { formatBytes, shortDigest, formatTimestamp } from "../_format.js";
 import { runtimeLabel, visibilityLabel, workloadStatusInfo } from "../_labels.js";
+import {
+  queryDataOrNull,
+  createQueryError,
+  configQueryOptions,
+  artifactsQueryOptions,
+  workloadsQueryOptions,
+} from "../_queries.js";
 import { formatReplicas, workloadStatusLabel, rollbackGenerationOptions } from "../_workloads.js";
 import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
 
@@ -42,15 +50,40 @@ function resetFileInput(input: HTMLInputElement | undefined): void {
 
 /** ワークロードの状態・成果物・ロールバックを管理する画面です。 */
 export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
-  const [workloads, setWorkloads] = createSignal<WorkloadStatus[] | null>(null);
-  const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal<string | null>(null);
+  const queryClient = useQueryClient();
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
-
   const [selectedName, setSelectedName] = createSignal<string | null>(null);
-  const [artifacts, setArtifacts] = createSignal<Artifact[] | null>(null);
-  const [artifactsLoading, setArtifactsLoading] = createSignal(false);
-  const [artifactsError, setArtifactsError] = createSignal<string | null>(null);
+
+  const workloadsQuery = useQuery(() => workloadsQueryOptions(props.clients));
+  const workloadsErrorBanner = createQueryError(workloadsQuery);
+  const workloads = () => queryDataOrNull(workloadsQuery);
+  const currentName = createMemo<string | null>(() => {
+    const list = workloads();
+    const current = selectedName();
+    if (list === null) {
+      return current;
+    }
+    if (current !== null && list.some((item) => item.name === current)) {
+      return current;
+    }
+
+    return list[0]?.name ?? null;
+  });
+  const artifactsQuery = useQuery(() => {
+    const name = currentName();
+
+    return {
+      ...artifactsQueryOptions(props.clients, name ?? ""),
+      enabled: name !== null,
+    };
+  });
+
+  const loading = () => workloadsQuery.isFetching;
+  const error = () => (workloadsQuery.isError ? describeError(workloadsQuery.error) : null);
+  const artifacts = () => queryDataOrNull(artifactsQuery);
+  const artifactsLoading = () => currentName() !== null && artifactsQuery.isPending;
+  const artifactsError = () =>
+    artifactsQuery.isError ? describeError(artifactsQuery.error) : null;
 
   const [rollbackOpen, setRollbackOpen] = createSignal(false);
   const [rollbackGeneration, setRollbackGeneration] = createSignal(0n);
@@ -68,8 +101,26 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
   const [activatingWorkload, setActivatingWorkload] = createSignal<string | null>(null);
   const [activationError, setActivationError] = createSignal<ActivationError | null>(null);
 
+  const clearUploadForm = (): void => {
+    setUploadFile(null);
+    setUploadMediaType("");
+    setUploadError(null);
+    resetFileInput(uploadFileInput.value);
+  };
+
+  let previousName: string | null | undefined = undefined;
+  createEffect(
+    () => currentName(),
+    (name) => {
+      if (previousName !== undefined && previousName !== name) {
+        clearUploadForm();
+      }
+      previousName = name;
+    },
+  );
+
   const selectedWorkload = createMemo(() => {
-    const name = selectedName();
+    const name = currentName();
 
     return name === null ? null : (workloads()?.find((item) => item.name === name) ?? null);
   });
@@ -112,72 +163,30 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
   const uploadControlsDisabled = (): boolean =>
     uploadStage() !== "idle" || activatingWorkload() !== null;
 
-  const loadArtifacts = async (name: string): Promise<void> => {
-    setArtifacts(null);
-    setArtifactsError(null);
-    setArtifactsLoading(true);
-    try {
-      const response = await props.clients.artifacts.listArtifacts({ workload: name });
-      if (selectedName() === name) {
-        setArtifacts(response.artifacts);
-      }
-    } catch (error_) {
-      if (selectedName() === name) {
-        setArtifactsError(describeError(error_));
-      }
-    } finally {
-      if (selectedName() === name) {
-        setArtifactsLoading(false);
-      }
+  const refreshWorkloads = async (): Promise<void> => {
+    const previous = currentName();
+    const result = await workloadsQuery.refetch();
+    if (!result.isSuccess) {
+      return;
+    }
+    const current = currentName();
+    if (
+      previous !== null &&
+      current === previous &&
+      result.data.some((item) => item.name === current)
+    ) {
+      await artifactsQuery.refetch();
     }
   };
-
-  const clearUploadForm = (): void => {
-    setUploadFile(null);
-    setUploadMediaType("");
-    setUploadError(null);
-    resetFileInput(uploadFileInput.value);
-  };
-
-  const loadWorkloads = async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const response = await props.clients.workloads.listWorkloads({});
-      setWorkloads(response.workloads);
-      setError(null);
-      const current = selectedName();
-      const stillExists =
-        current !== null && response.workloads.some((item) => item.name === current);
-      const nextName = stillExists ? current : (response.workloads[0]?.name ?? null);
-      if (nextName !== current) {
-        clearUploadForm();
-      }
-      setSelectedName(nextName);
-      if (nextName === null) {
-        setArtifacts(null);
-      } else {
-        await loadArtifacts(nextName);
-      }
-    } catch (error_) {
-      setError(describeError(error_));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  onSettled(() => {
-    void loadWorkloads();
-  });
 
   const handleSelect = (name: string): void => {
-    if (selectedName() === name) {
+    if (currentName() === name) {
       return;
     }
     setSelectedName(name);
     setNotice(null);
     setRollbackError(null);
     clearUploadForm();
-    void loadArtifacts(name);
   };
 
   const handleUploadFileChange = (
@@ -259,13 +268,13 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
             : `成果物「${file.name}」をアップロードしました${generation}。下の「有効化」から設定へ反映できます。`,
         tone: artifact === undefined || artifact.digest.trim() === "" ? "warning" : "success",
       });
-      if (selectedName() === workloadName) {
+      if (currentName() === workloadName) {
         clearUploadForm();
-        await loadArtifacts(workloadName);
+        await artifactsQuery.refetch();
       }
     } catch (error_) {
       const message = describeError(error_);
-      if (selectedName() === workloadName) {
+      if (currentName() === workloadName) {
         setUploadError(message);
       } else {
         setNotice({
@@ -286,10 +295,12 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
     setActivationError(null);
     setNotice(null);
     try {
-      const configResponse = await props.clients.config.getConfig({});
-      const config = configResponse.config;
-      if (config === undefined || config.yaml.trim() === "") {
-        if (selectedName() === target.workload) {
+      const config = await queryClient.fetchQuery({
+        ...configQueryOptions(props.clients),
+        staleTime: 0,
+      });
+      if (config === null || config.yaml.trim() === "") {
+        if (currentName() === target.workload) {
           setActivationError({
             message:
               "現在の設定を取得できませんでした。設定がまだ反映されていない可能性があります。",
@@ -329,12 +340,12 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
           : `成果物「${target.filename}」はすでに有効です（設定の変更はありませんでした）。`,
         tone: response.changed ? "success" : "info",
       });
-      await loadWorkloads();
+      await refreshWorkloads();
     } catch (error_) {
       const message = isConflictError(error_)
         ? `設定が競合しました。最新の設定を取得し直してから再度有効化してください。 (${describeError(error_)})`
         : describeError(error_);
-      if (selectedName() === target.workload) {
+      if (currentName() === target.workload) {
         setActivationError({
           message,
           workload: target.workload,
@@ -379,7 +390,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
             : `${workload.name} を${targetLabel}へロールバックしました（現在の有効世代: #${active.toString()}）。`,
         tone: "success",
       });
-      await loadWorkloads();
+      await refreshWorkloads();
     } catch (error_) {
       setRollbackError(describeError(error_));
     } finally {
@@ -393,7 +404,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
         <div class={shared["pageHeading"]}>
           <h1 class={shared["pageTitle"]}>ワークロード</h1>
           <p class={shared["pageDescription"]}>
-            配備状況を確認し、成果物の世代やロールバックを管理します。
+            配備状況を確認し、世代やロールバックを管理します。
           </p>
         </div>
         <div class={shared["pageActions"]}>
@@ -401,7 +412,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
             type="button"
             class={shared["button"]}
             disabled={loading()}
-            onClick={() => void loadWorkloads()}
+            onClick={() => void refreshWorkloads()}
           >
             {loading() ? "更新中…" : "更新"}
           </button>
@@ -415,9 +426,9 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
           </Banner>
         )}
       </Show>
-      <Show when={error() !== null && workloads() !== null}>
-        <Banner tone="error" onDismiss={() => setError(null)}>
-          {error()}
+      <Show when={workloadsErrorBanner.message() !== null && workloads() !== null}>
+        <Banner tone="error" onDismiss={workloadsErrorBanner.dismiss}>
+          {workloadsErrorBanner.message()}
         </Banner>
       </Show>
 
@@ -428,7 +439,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
             when={error() !== null && workloads() === null}
             fallback={<LoadingState label="ワークロードを取得しています…" />}
           >
-            <ErrorState message={error() ?? ""} onRetry={() => void loadWorkloads()} />
+            <ErrorState message={error() ?? ""} onRetry={() => void refreshWorkloads()} />
           </Show>
         }
       >
@@ -495,7 +506,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                       <tr
                         class={shared["selectableRow"]}
                         onClick={() => handleSelect(workload.name)}
-                        aria-selected={selectedName() === workload.name ? "true" : "false"}
+                        aria-selected={currentName() === workload.name ? "true" : "false"}
                       >
                         <td>
                           <button
@@ -622,7 +633,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                       type="button"
                       class={[shared["button"], shared["buttonSmall"]]}
                       disabled={artifactsLoading()}
-                      onClick={() => void loadArtifacts(workload().name)}
+                      onClick={() => void artifactsQuery.refetch()}
                     >
                       {artifactsLoading() ? "読込中…" : "再読み込み"}
                     </button>
@@ -631,7 +642,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                     <Show when={artifactsError()}>
                       <ErrorState
                         message={artifactsError() ?? ""}
-                        onRetry={() => void loadArtifacts(workload().name)}
+                        onRetry={() => void artifactsQuery.refetch()}
                       />
                     </Show>
                     <Show

@@ -2,11 +2,13 @@ import { Code } from "@connectrpc/connect";
 import type { APIToken, MotherbaseClients } from "@motherbase/api";
 import { Role } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
-import { For, Show, onSettled, createSignal } from "solid-js";
+import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
 
 import { hasErrorCode, describeError } from "../_errors.js";
 import { formatTimestamp } from "../_format.js";
 import { roleLabel } from "../_labels.js";
+import { queryDataOrNull, tokensQueryOptions } from "../_queries.js";
 import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
@@ -37,11 +39,31 @@ function isRevoked(token: APIToken): boolean {
 
 /** API トークンの一覧・作成・失効を行う画面です。 */
 export function TokensPage(props: TokensPageProps): JSX.Element {
-  const [tokens, setTokens] = createSignal<APIToken[] | null>(null);
-  const [loading, setLoading] = createSignal(true);
-  const [error, setError] = createSignal<string | null>(null);
-  const [permissionDenied, setPermissionDenied] = createSignal(false);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
+  const [dismissedErrorAt, setDismissedErrorAt] = createSignal(-1);
+
+  const tokensQuery = useQuery(() => tokensQueryOptions(props.clients));
+  const tokens = () => queryDataOrNull(tokensQuery);
+  const loading = () => tokensQuery.isFetching;
+  const permissionDenied = () =>
+    tokensQuery.isError && hasErrorCode(tokensQuery.error, Code.PermissionDenied);
+  const error = createMemo(() => {
+    if (!tokensQuery.isError) {
+      return null;
+    }
+    if (hasErrorCode(tokensQuery.error, Code.PermissionDenied)) {
+      return "API トークンの管理には管理者権限が必要です。";
+    }
+
+    return describeError(tokensQuery.error);
+  });
+  const bannerError = createMemo(() => {
+    if (!tokensQuery.isError || tokensQuery.errorUpdatedAt === dismissedErrorAt()) {
+      return null;
+    }
+
+    return error();
+  });
 
   const [name, setName] = createSignal("");
   const [role, setRole] = createSignal<TokenRole>(Role.VIEWER);
@@ -56,27 +78,8 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
   const [revokeError, setRevokeError] = createSignal<string | null>(null);
 
   const loadTokens = async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const response = await props.clients.auth.listAPITokens({});
-      setTokens(response.tokens);
-      setError(null);
-      setPermissionDenied(false);
-    } catch (error_) {
-      if (hasErrorCode(error_, Code.PermissionDenied)) {
-        setPermissionDenied(true);
-        setError("API トークンの管理には管理者権限が必要です。");
-      } else {
-        setError(describeError(error_));
-      }
-    } finally {
-      setLoading(false);
-    }
+    await tokensQuery.refetch();
   };
-
-  onSettled(() => {
-    void loadTokens();
-  });
 
   const handleCreate = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
@@ -200,9 +203,9 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
       </Show>
 
       <Show when={!permissionDenied()}>
-        <Show when={error() !== null && tokens() !== null}>
-          <Banner tone="error" onDismiss={() => setError(null)}>
-            {error()}
+        <Show when={bannerError() !== null && tokens() !== null}>
+          <Banner tone="error" onDismiss={() => setDismissedErrorAt(tokensQuery.errorUpdatedAt)}>
+            {bannerError()}
           </Banner>
         </Show>
 

@@ -1,10 +1,12 @@
 import type { ConfigChange, ConfigRevision, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
-import { For, Show, onSettled, createSignal } from "solid-js";
+import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createEffect, createSignal } from "solid-js";
 
 import { schemaFilename, diffTextOrEmpty, formatConfigChanges } from "../_config-diff.js";
 import { describeError, isConflictError } from "../_errors.js";
 import { shortDigest, formatTimestamp } from "../_format.js";
+import { configQueryOptions, configEditorQueryOptions } from "../_queries.js";
 import { CodeEditor } from "../components/code-editor.js";
 import { Badge, Modal, Banner, ErrorState, LoadingState } from "../components/ui.js";
 
@@ -94,6 +96,7 @@ function ConfigChanges(props: ConfigChangesProps): JSX.Element {
 
 /** YAML 設定の編集・検証・反映を行う画面です。 */
 export function ConfigPage(props: ConfigPageProps): JSX.Element {
+  const queryClient = useQueryClient();
   const [loaded, setLoaded] = createSignal<ConfigRevision | null>(null);
   const [yaml, setYaml] = createSignal("");
   const [savedYaml, setSavedYaml] = createSignal("");
@@ -107,23 +110,66 @@ export function ConfigPage(props: ConfigPageProps): JSX.Element {
 
   const isDirty = (): boolean => yaml() !== savedYaml();
 
+  const configQuery = useQuery(() => configEditorQueryOptions(props.clients));
+
+  const applyConfig = (config: ConfigRevision | null): void => {
+    setLoaded(config);
+    setSavedYaml(config?.yaml ?? "");
+    setYaml(config?.yaml ?? "");
+    setLoadError(null);
+    setResult(null);
+    setNotice(null);
+    props.onRevision?.(config ?? undefined);
+  };
+
+  let initialSynced = false;
+  createEffect(
+    () => {
+      if (initialSynced) {
+        return null;
+      }
+      if (configQuery.isSuccess) {
+        return {
+          kind: "success" as const,
+          config: configQuery.data,
+        };
+      }
+      if (configQuery.isError) {
+        return {
+          kind: "error" as const,
+          error: configQuery.error,
+        };
+      }
+
+      return null;
+    },
+    (result) => {
+      if (result === null || initialSynced) {
+        return;
+      }
+      initialSynced = true;
+      if (result.kind === "error") {
+        setLoadError(describeError(result.error));
+        setLoading(false);
+        return;
+      }
+      applyConfig(result.config);
+      setLoading(false);
+    },
+  );
+
   const loadConfig = async (): Promise<void> => {
     setLoading(true);
-    try {
-      const response = await props.clients.config.getConfig({});
-      const config = response.config ?? null;
-      setLoaded(config);
-      setSavedYaml(config?.yaml ?? "");
-      setYaml(config?.yaml ?? "");
-      setLoadError(null);
-      setResult(null);
-      setNotice(null);
-      props.onRevision?.(config ?? undefined);
-    } catch (error) {
-      setLoadError(describeError(error));
-    } finally {
+    const result = await configQuery.refetch();
+    if (!result.isSuccess) {
+      if (result.isError) {
+        setLoadError(describeError(result.error));
+      }
       setLoading(false);
+      return;
     }
+    applyConfig(result.data ?? null);
+    setLoading(false);
   };
 
   const requestReload = (): void => {
@@ -139,10 +185,6 @@ export function ConfigPage(props: ConfigPageProps): JSX.Element {
     setReloadConfirmOpen(false);
     void loadConfig();
   };
-
-  onSettled(() => {
-    void loadConfig();
-  });
 
   const handleDiff = async (): Promise<void> => {
     setBusy("diff");
@@ -192,11 +234,13 @@ export function ConfigPage(props: ConfigPageProps): JSX.Element {
       });
       let nextConfig = response.config;
       if (nextConfig === undefined) {
-        try {
-          nextConfig = (await props.clients.config.getConfig({})).config;
-        } catch {
-          nextConfig = undefined;
-        }
+        nextConfig = await queryClient
+          .fetchQuery({
+            ...configQueryOptions(props.clients),
+            staleTime: 0,
+          })
+          .then((config) => config ?? undefined)
+          .catch(() => undefined);
       }
       const editedDuringSubmit = yaml() !== submittedYaml;
       if (nextConfig !== undefined) {
