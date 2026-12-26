@@ -899,7 +899,26 @@ func TestCSRFOriginSchemeWithPublicURL(t *testing.T) {
 
 	t.Run("native TLS request without PublicURL", func(t *testing.T) {
 		env, pair := newEnv(t, "")
-		r, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://app.example.com/api", http.NoBody)
+		// Admin host resolves to localhost; a native-TLS request carrying the
+		// admin-host Origin authenticates
+		r, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://localhost/api", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Host = "localhost"
+		r.TLS = &tls.ConnectionState{}
+		r.Header.Set("Cookie", pair)
+		r.Header.Set("Origin", "https://localhost")
+		if p, authErr := env.svc.AuthenticateRequest(context.Background(), r); authErr != nil || p.Kind != principal.KindSession {
+			t.Fatalf("native TLS admin-host same-origin = %+v, %v, want session", p, authErr)
+		}
+		r.Header.Set("Origin", "http://localhost")
+		if p, authErr := env.svc.AuthenticateRequest(context.Background(), r); authErr != nil || p.IsAuthenticated() {
+			t.Fatalf("native TLS scheme mismatch = %+v, %v, want anonymous", p, authErr)
+		}
+		// A workload host carrying its own workload-host Origin is rejected:
+		// CSRF compares against the admin host, not the request Host
+		r, err = http.NewRequestWithContext(context.Background(), http.MethodPost, "https://app.example.com/api", http.NoBody)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -907,12 +926,8 @@ func TestCSRFOriginSchemeWithPublicURL(t *testing.T) {
 		r.TLS = &tls.ConnectionState{}
 		r.Header.Set("Cookie", pair)
 		r.Header.Set("Origin", "https://app.example.com")
-		if p, authErr := env.svc.AuthenticateRequest(context.Background(), r); authErr != nil || p.Kind != principal.KindSession {
-			t.Fatalf("native TLS same-origin = %+v, %v, want session", p, authErr)
-		}
-		r.Header.Set("Origin", "http://app.example.com")
 		if p, authErr := env.svc.AuthenticateRequest(context.Background(), r); authErr != nil || p.IsAuthenticated() {
-			t.Fatalf("native TLS scheme mismatch = %+v, %v, want anonymous", p, authErr)
+			t.Fatalf("native TLS workload-host same-origin = %+v, %v, want anonymous", p, authErr)
 		}
 	})
 
