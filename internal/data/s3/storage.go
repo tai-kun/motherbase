@@ -580,6 +580,7 @@ func (s *Service) PurgeBucket(ctx context.Context, bucket string) error {
 	} else {
 		delete(s.bucketUsage, bucket)
 	}
+	s.markBucketPurged(bucket)
 	return nil
 }
 
