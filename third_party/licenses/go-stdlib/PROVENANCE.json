@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "component": "go-stdlib",
+  "version": "go1.27.5",
+  "source": "Go 1.27.5 toolchain distribution (GOROOT LICENSE and PATENTS)",
+  "license": {
+    "expression": "BSD-3-Clause",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "PATENTS",
+      "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+    }
+  ]
+}

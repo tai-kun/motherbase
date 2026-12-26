@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "component": "sqlite-vec",
+  "version": "v0.1.9",
+  "upstream": {
+    "repository": "https://github.com/asg017/sqlite-vec",
+    "tag": "v0.1.9",
+    "commit": "e9f598abfa0c06b328d8fe5da9c3760cce74be10",
+    "buildDate": "2026-03-31T08:01:41Z+0000"
+  },
+  "license": {
+    "expression": "MIT OR Apache-2.0",
+    "files": [
+      {
+        "sha256": "6ce72bbe12d975bd5286e5ab0a064c069693300c47bccbc57bec18485f1621ea",
+        "path": "LICENSE-MIT"
+      },
+      {
+        "sha256": "a38070a94d4afd9cd710e3ce67bd1de78097cfe1784c1f0109ac95d3c196bfdc",
+        "path": "LICENSE-APACHE"
+      }
+    ]
+  },
+  "sourceArtifacts": [
+    {
+      "name": "sqlite-vec-0.1.9-amalgamation.tar.gz",
+      "url": "https://github.com/asg017/sqlite-vec/releases/download/v0.1.9/sqlite-vec-0.1.9-amalgamation.tar.gz",
+      "sha256": "3acd67cb4aff080c7050926fd3cf8227905fe5b7ee3829d8ee5024ab1283cf61"
+    },
+    {
+      "name": "sqlite-amalgamation-3450300.zip",
+      "url": "https://www.sqlite.org/2024/sqlite-amalgamation-3450300.zip",
+      "sha256": "ea170e73e447703e8359308ca2e4366a3ae0c4304a8665896f068c736781c651",
+      "sha3_256": "c514a2640102a43adb1ea17056df3e6772c3b5aea94e0e64d5c819156f540952"
+    }
+  ],
+  "headers": [
+    {
+      "name": "sqlite3ext.h",
+      "version": "3.45.3",
+      "url": "https://raw.githubusercontent.com/sqlite/sqlite/version-3.45.3/src/sqlite3ext.h",
+      "sha256": "b184dd1586d935133d37ad76fa353faf0a1021ff2fdedeedcc3498fff74bbb94"
+    }
+  ],
+  "toolchain": [
+    {
+      "name": "wasi-sdk",
+      "version": "34.0",
+      "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz",
+      "license": "Apache-2.0 WITH LLVM-exception"
+    },
+    {
+      "name": "binaryen",
+      "version": "version_134.a",
+      "url": "https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "wasm2go",
+      "version": "v0.4.25",
+      "module": "github.com/ncruces/wasm2go",
+      "license": "MIT"
+    },
+    {
+      "name": "libc-gen",
+      "version": "v0.4.25",
+      "module": "github.com/ncruces/wasm2go/libc-gen",
+      "license": "MIT"
+    }
+  ],
+  "build": {
+    "sourceFiles": [
+      {
+        "path": "build/main.c",
+        "sha256": "ddc53cc4b76b82823f424753ce1d83bca830e08285497e3da392fc280ba1c6aa"
+      },
+      {
+        "path": "build/compat.h",
+        "sha256": "44667eed465be2c888487db080a3891babd3eb81c7f2440b3a0d379e52a8e33c"
+      }
+    ],
+    "outputFiles": [
+      {
+        "path": "vec0/vec0.go",
+        "sha256": "78f2abfd0003e288106b66d8a1f464afa09988834fc56e42fb6888089cbc2cb0"
+      },
+      {
+        "path": "vec0/libc.go",
+        "sha256": "caa520b09b7122419b723ff77b1f2e21b651aac64da9f4e0ba3cee9cc3117a0d"
+      }
+    ],
+    "target": "wasm32 reactor (SQLITE_OMIT_LOAD_EXTENSION, SQLITE_VEC_OMIT_FS)",
+    "postProcess": [
+      "package renamed from generator module name to vec0",
+      "provenance header comments prepended",
+      "gofmt applied"
+    ]
+  },
+  "embeddedMetadata": {
+    "version": "v0.1.9",
+    "date": "2026-03-31T08:01:41Z+0000",
+    "commit": "e9f598abfa0c06b328d8fe5da9c3760cce74be10"
+  }
+}
