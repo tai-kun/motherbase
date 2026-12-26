@@ -54,6 +54,10 @@ const (
 	acmeChallengePath      = "/.well-known/acme-challenge/"
 	controlHealthPort      = 8080
 	controlHTTPSPort       = 443
+	gatewayTLSModeEnv      = "MOTHERBASE_GATEWAY_TLS_MODE"
+	gatewayTLSEmailEnv     = "MOTHERBASE_GATEWAY_TLS_EMAIL"
+	gatewayTLSDomainsEnv   = "MOTHERBASE_GATEWAY_TLS_DOMAINS"
+	gatewayTLSStorageEnv   = "MOTHERBASE_GATEWAY_TLS_STORAGE_DIR"
 )
 
 func placeholderCredentials() credentials {
@@ -492,9 +496,17 @@ func deploymentDoc(opts *Options, name, component, strategy string, podSpec map[
 	}
 }
 
+func publicURLScheme(opts *Options) string {
+	if gatewayTLSEnabled(opts) {
+		return "https"
+	}
+	return "http"
+}
+
 func publicURL(opts *Options) string {
+	scheme := publicURLScheme(opts)
 	if opts.Runtime != "k3d" {
-		return "http://localhost"
+		return scheme + "://localhost"
 	}
 	host := opts.BindAddress
 	switch host {
@@ -506,9 +518,9 @@ func publicURL(opts *Options) string {
 		}
 	}
 	if opts.HostPort == 0 {
-		return fmt.Sprintf("http://%s:<host-port>", host)
+		return fmt.Sprintf("%s://%s:<host-port>", scheme, host)
 	}
-	return fmt.Sprintf("http://%s:%d", host, opts.HostPort)
+	return fmt.Sprintf("%s://%s:%d", scheme, host, opts.HostPort)
 }
 
 func controlPublicURL(opts *Options) string {
@@ -516,15 +528,16 @@ func controlPublicURL(opts *Options) string {
 }
 
 func workloadURL(opts *Options) string {
+	scheme := publicURLScheme(opts)
 	if opts.Runtime != "k3d" {
-		return "http://mb.localhost"
+		return scheme + "://mb.localhost"
 	}
 	switch opts.BindAddress {
 	case "", "127.0.0.1", "::1", "0.0.0.0", "::", "localhost":
 		if opts.HostPort == 0 {
-			return "http://mb.localhost:<host-port>"
+			return scheme + "://mb.localhost:<host-port>"
 		}
-		return fmt.Sprintf("http://mb.localhost:%d", opts.HostPort)
+		return fmt.Sprintf("%s://mb.localhost:%d", scheme, opts.HostPort)
 	default:
 		return publicURL(opts)
 	}
@@ -647,16 +660,48 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 }
 
 func controlRuntimeEnv(opts *Options) []map[string]any {
-	if opts.Runtime != "k3s" {
+	var env []map[string]any
+	if dedicatedInternalTLSService(opts) {
+		env = append(env, envValue("MOTHERBASE_CONTROL_URL", k3sInternalControlURL))
+	}
+	env = append(env, gatewayTLSSeedEnv(opts)...)
+	return env
+}
+
+func gatewayTLSSeedEnv(opts *Options) []map[string]any {
+	mode := effectiveTLSMode(opts)
+	if mode == "off" {
 		return nil
 	}
-	return []map[string]any{
-		envValue("MOTHERBASE_CONTROL_URL", k3sInternalControlURL),
+	env := []map[string]any{envValue(gatewayTLSModeEnv, mode)}
+	if email := strings.TrimSpace(opts.TLSEmail); email != "" {
+		env = append(env, envValue(gatewayTLSEmailEnv, email))
 	}
+	if len(opts.TLSDomains) > 0 {
+		domains := make([]string, 0, len(opts.TLSDomains))
+		for _, domain := range opts.TLSDomains {
+			if trimmed := strings.TrimSpace(domain); trimmed != "" {
+				domains = append(domains, trimmed)
+			}
+		}
+		if len(domains) > 0 {
+			env = append(env, envValue(gatewayTLSDomainsEnv, strings.Join(domains, ",")))
+		}
+	}
+	if mode == "acme" {
+		env = append(env, envValue(gatewayTLSStorageEnv, effectiveTLSStorageDir(opts)))
+	} else if storageDir := strings.TrimSpace(opts.TLSStorageDir); storageDir != "" {
+		env = append(env, envValue(gatewayTLSStorageEnv, storageDir))
+	}
+	return env
+}
+
+func dedicatedInternalTLSService(opts *Options) bool {
+	return opts.Runtime == "k3s" || gatewayTLSEnabled(opts)
 }
 
 func isolateRuntimeControlURL(opts *Options) string {
-	if opts.Runtime == "k3s" {
+	if dedicatedInternalTLSService(opts) {
 		return k3sInternalControlURL
 	}
 	return internalControlURL
@@ -747,7 +792,7 @@ func controlServiceDoc(opts *Options) map[string]any {
 			"protocol":   "TCP",
 		},
 	}
-	if opts.Runtime == "k3s" {
+	if dedicatedInternalTLSService(opts) {
 		ports = append(ports,
 			map[string]any{
 				"name":       "https",

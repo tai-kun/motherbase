@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -36,6 +37,10 @@ type Options struct {
 	Kubeconfig      string
 	BindAddress     string
 	HostPort        int
+	TLSMode         string
+	TLSEmail        string
+	TLSDomains      []string
+	TLSStorageDir   string
 	DryRun          bool
 	SkipImageImport bool
 	InstallK3S      bool
@@ -143,7 +148,78 @@ func normalizeOptions(opts *Options) error {
 	if opts.Runtime == "k3s" && opts.HostPort != 0 {
 		return errors.New("--host-port is not supported with --runtime k3s: k3s publishes MotherBase through the control Service LoadBalancer on port 80; use --runtime k3d for a custom host port")
 	}
+	if err := normalizeGatewayTLS(opts); err != nil {
+		return err
+	}
 	return nil
+}
+
+func normalizeGatewayTLS(opts *Options) error {
+	mode := strings.ToLower(strings.TrimSpace(opts.TLSMode))
+	if mode == "" {
+		mode = "off"
+	}
+	switch mode {
+	case "off":
+		opts.TLSMode = "off"
+		opts.TLSEmail = ""
+		opts.TLSDomains = nil
+		opts.TLSStorageDir = ""
+		return nil
+	case "custom":
+		opts.TLSMode = "custom"
+		return nil
+	case "acme":
+		opts.TLSMode = "acme"
+	default:
+		return fmt.Errorf("unsupported gateway TLS mode %q: must be one of off, custom, acme", opts.TLSMode)
+	}
+	opts.TLSEmail = strings.TrimSpace(opts.TLSEmail)
+	if opts.TLSEmail == "" {
+		return errors.New("gateway.tls.email is required when gateway.tls.mode is acme: pass --acme-email or set TLSEmail")
+	}
+	domains := make([]string, 0, len(opts.TLSDomains))
+	for _, raw := range opts.TLSDomains {
+		domain := strings.TrimSpace(raw)
+		if domain == "" || strings.ContainsAny(domain, " \t\r\n") {
+			return fmt.Errorf("invalid gateway.tls.domains entry %q: must be a non-empty domain without whitespace", raw)
+		}
+		domains = append(domains, domain)
+	}
+	if len(domains) == 0 {
+		return errors.New("gateway.tls.domains requires at least one domain when gateway.tls.mode is acme: pass --acme-domain or set TLSDomains")
+	}
+	opts.TLSDomains = domains
+	opts.TLSStorageDir = strings.TrimSpace(opts.TLSStorageDir)
+	if opts.TLSStorageDir != "" && !isDataPersistentPath(opts.TLSStorageDir) {
+		return fmt.Errorf("gateway.tls.storage_dir %q must be inside /var/lib/motherbase so ACME certificates persist in the data PVC", opts.TLSStorageDir)
+	}
+	return nil
+}
+
+func isDataPersistentPath(path string) bool {
+	cleaned := filepath.Clean(path)
+	return cleaned == "/var/lib/motherbase" || strings.HasPrefix(cleaned, "/var/lib/motherbase/")
+}
+
+func gatewayTLSEnabled(opts *Options) bool {
+	mode := strings.ToLower(strings.TrimSpace(opts.TLSMode))
+	return mode != "" && mode != "off"
+}
+
+func effectiveTLSMode(opts *Options) string {
+	mode := strings.ToLower(strings.TrimSpace(opts.TLSMode))
+	if mode == "" {
+		return "off"
+	}
+	return mode
+}
+
+func effectiveTLSStorageDir(opts *Options) string {
+	if dir := strings.TrimSpace(opts.TLSStorageDir); dir != "" {
+		return dir
+	}
+	return "/var/lib/motherbase/acme"
 }
 
 func normalizeBindAddress(raw string) (string, error) {
@@ -399,8 +475,10 @@ func (i *Installer) runK3d(ctx context.Context, opts *Options) error {
 			"--wait", "--timeout", "180s",
 			"-p", fmt.Sprintf("%s:%d:80@loadbalancer", portMappingHost(opts.BindAddress), opts.HostPort),
 		}
-		if opts.HostPort != acmeHostPort {
-			createArgs = append(createArgs, "-p", fmt.Sprintf("%s:%d:80@loadbalancer", portMappingHost(opts.BindAddress), acmeHostPort))
+		if gatewayTLSEnabled(opts) {
+			if opts.HostPort != acmeHostPort {
+				createArgs = append(createArgs, "-p", fmt.Sprintf("%s:%d:443@loadbalancer", portMappingHost(opts.BindAddress), acmeHostPort))
+			}
 		}
 		createArgs = append(createArgs,
 			"--k3s-arg", "--disable=traefik@server:0",

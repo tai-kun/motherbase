@@ -149,16 +149,20 @@ type TokenRevokeCmd struct {
 
 // InitCmd installs MotherBase on k3d or k3s.
 type InitCmd struct {
-	Runtime         string `name:"runtime" enum:"k3d,k3s" default:"k3d" help:"Target runtime."`
-	Name            string `name:"name" default:"motherbase" help:"k3d cluster name."`
-	Namespace       string `name:"namespace" default:"motherbase" help:"Kubernetes namespace."`
-	Image           string `name:"image" default:"motherbase:dev" help:"MotherBase container image."`
-	Kubeconfig      string `name:"kubeconfig" help:"Existing kubeconfig path."`
-	BindAddress     string `name:"bind-address" default:"127.0.0.1" help:"Host IP address for the k3d load balancer (default loopback; use 0.0.0.0 explicitly to expose all interfaces)."`
-	HostPort        int    `name:"host-port" default:"0" help:"Host port for the k3d load balancer; 0 auto-selects a free loopback port."`
-	DryRun          bool   `name:"dry-run" help:"Print rendered manifests without installing."`
-	SkipImageImport bool   `name:"skip-image-import" help:"Skip importing the image into k3d."`
-	InstallK3S      bool   `name:"install-k3s" help:"Install k3s when it is not present."`
+	Runtime         string   `name:"runtime" enum:"k3d,k3s" default:"k3d" help:"Target runtime."`
+	Name            string   `name:"name" default:"motherbase" help:"k3d cluster name."`
+	Namespace       string   `name:"namespace" default:"motherbase" help:"Kubernetes namespace."`
+	Image           string   `name:"image" default:"motherbase:dev" help:"MotherBase container image."`
+	Kubeconfig      string   `name:"kubeconfig" help:"Existing kubeconfig path."`
+	BindAddress     string   `name:"bind-address" default:"127.0.0.1" help:"Host IP address for the k3d load balancer (default loopback; use 0.0.0.0 explicitly to expose all interfaces)."`
+	HostPort        int      `name:"host-port" default:"0" help:"Host port for the k3d load balancer; 0 auto-selects a free loopback port."`
+	TLSMode         string   `name:"tls-mode" enum:"off,custom,acme" default:"off" help:"Gateway TLS mode: off, custom, or acme."`
+	TLSEmail        string   `name:"acme-email" help:"ACME account email (required when --tls-mode acme)."`
+	TLSDomains      []string `name:"acme-domain" help:"ACME domain (repeatable; required when --tls-mode acme)."`
+	TLSStorageDir   string   `name:"acme-storage-dir" help:"ACME certificate storage directory inside the data PVC."`
+	DryRun          bool     `name:"dry-run" help:"Print rendered manifests without installing."`
+	SkipImageImport bool     `name:"skip-image-import" help:"Skip importing the image into k3d."`
+	InstallK3S      bool     `name:"install-k3s" help:"Install k3s when it is not present."`
 }
 
 // VersionCmd prints the mb version.
@@ -890,6 +894,10 @@ func runInit(ctx context.Context, cmd *InitCmd, stdout, stderr io.Writer) error 
 		Kubeconfig:      cmd.Kubeconfig,
 		BindAddress:     cmd.BindAddress,
 		HostPort:        cmd.HostPort,
+		TLSMode:         cmd.TLSMode,
+		TLSEmail:        cmd.TLSEmail,
+		TLSDomains:      cmd.TLSDomains,
+		TLSStorageDir:   cmd.TLSStorageDir,
 		DryRun:          cmd.DryRun,
 		SkipImageImport: cmd.SkipImageImport,
 		InstallK3S:      cmd.InstallK3S,
