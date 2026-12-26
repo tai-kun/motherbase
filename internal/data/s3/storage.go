@@ -584,6 +584,49 @@ func (s *Service) PurgeBucket(ctx context.Context, bucket string) error {
 	return nil
 }
 
+// StoredBuckets returns the bucket names that have directories under metadata
+// or object storage, sorted by name.
+func (s *Service) StoredBuckets(ctx context.Context) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	found := make(map[string]struct{})
+	var errs []error
+	for _, dir := range []string{s.metaDir, s.objectDir} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.IsDir() || strings.HasPrefix(name, ".") || !safeBucketName(name) {
+				continue
+			}
+			found[name] = struct{}{}
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	buckets := make([]string, 0, len(found))
+	for name := range found {
+		buckets = append(buckets, name)
+	}
+	sort.Strings(buckets)
+	return buckets, nil
+}
+
 // GCOrphans removes unreferenced object generation files left behind by
 // interrupted writes. It snapshots per-bucket file lists under a read lock and
 // performs removals without holding the service lock.

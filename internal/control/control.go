@@ -424,6 +424,9 @@ func New(opts Options) (*Server, error) { //nolint:gocritic // public API takes 
 	}
 	srv.s3Service = s3Service
 	cleanups = append(cleanups, s3Service.Close)
+	if reconcileErr := srv.reconcileS3BucketStorage(context.Background()); reconcileErr != nil {
+		logger.Error("reconcile s3 bucket storage at startup failed", "error", reconcileErr)
+	}
 	if retryErr := srv.retryS3PurgeDebts(context.Background()); retryErr != nil {
 		logger.Error("retry pending s3 bucket purges at startup failed", "error", retryErr)
 	}
