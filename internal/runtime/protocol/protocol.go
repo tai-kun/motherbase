@@ -50,6 +50,7 @@ type IsolateRuntimeConfig struct {
 	CapabilityToken     string            `json:"capability_token"`
 	CapabilityExpiresAt string            `json:"capability_expires_at"`
 	TimeoutMs           int64             `json:"timeout_ms"`
+	CPUMs               int64             `json:"cpu_ms,omitempty"`
 	MaxResponseBytes    int64             `json:"max_response_bytes"`
 	MemoryLimitBytes    int64             `json:"memory_limit_bytes"`
 	AllowEgress         bool              `json:"allow_egress"`

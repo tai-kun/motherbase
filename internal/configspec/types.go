@@ -195,8 +195,10 @@ type WorkloadSpec struct {
 	GPU               bool                   `yaml:"gpu,omitempty" json:"gpu,omitempty" jsonschema_description:"Unsupported in M1." jsonschema_extras:"deprecated=true"`
 	Replicas          int                    `yaml:"replicas" json:"replicas,omitempty" jsonschema_description:"Isolate runtimes require 1; replicas greater than 1 are not allowed with persistent volumes."`
 	Resources         ResourcesSpec          `yaml:"resources,omitempty" json:"resources,omitempty"`
+	TimeoutMs         int64                  `yaml:"timeout_ms,omitempty" json:"timeout_ms,omitempty" jsonschema_description:"Per-request timeout in milliseconds for isolate runtimes (1-300000, default 30000)."`
 	visibilitySet     bool
 	replicasSet       bool
+	timeoutMsSet      bool
 }
 
 // TriggerSpec configures a workload invocation trigger.
@@ -238,6 +240,6 @@ type VolumeSpec struct {
 
 // ResourcesSpec configures optional CPU and memory limits for a workload.
 type ResourcesSpec struct {
-	CPU    string `yaml:"cpu,omitempty" json:"cpu,omitempty" jsonschema_description:"CPU limit for pod runtimes. Not supported for isolate runtimes in M1."`
+	CPU    string `yaml:"cpu,omitempty" json:"cpu,omitempty" jsonschema_description:"CPU limit for pod runtimes (Kubernetes quantity); per-request CPU budget in milliseconds for js-isolate. Not supported for wasm-isolate in M1."`
 	Memory string `yaml:"memory,omitempty" json:"memory,omitempty"`
 }
