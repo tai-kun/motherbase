@@ -95,7 +95,7 @@ func adminIsoNewGateway(t *testing.T, plane http.Handler, provider *adminIsoRout
 
 func adminIsoServe(t *testing.T, g *Gateway, host, method, path string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "http://"+host+path, nil)
+	req := httptest.NewRequest(method, "http://"+host+path, http.NoBody)
 	req.Host = host
 	rec := httptest.NewRecorder()
 	g.ServeHTTP(rec, req)
