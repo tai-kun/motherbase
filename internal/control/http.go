@@ -20,6 +20,7 @@ import (
 
 	"github.com/tai-kun/motherbase/gen/go/motherbase/v1/motherbasev1connect"
 	"github.com/tai-kun/motherbase/internal/artifacts"
+	"github.com/tai-kun/motherbase/internal/configspec"
 	"github.com/tai-kun/motherbase/internal/mesh"
 	"github.com/tai-kun/motherbase/internal/principal"
 	"github.com/tai-kun/motherbase/internal/runtime/protocol"
@@ -367,6 +368,28 @@ func (s *Server) handleIsolateRuntimeConfig(w http.ResponseWriter, r *http.Reque
 			memoryLimit = quantity.Value()
 		}
 	}
+	timeoutMs := workload.TimeoutMs
+	if timeoutMs <= 0 {
+		timeoutMs = configspec.DefaultTimeoutMs
+	}
+	cpuMs := int64(0)
+	if workload.Resources.CPU != "" {
+		quantity, parseErr := resource.ParseQuantity(workload.Resources.CPU)
+		if parseErr != nil || quantity.Sign() <= 0 {
+			s.logger.Error("parse isolate cpu limit failed", "workload", workloadName, "cpu", workload.Resources.CPU, "error", parseErr)
+			writeJSONError(w, http.StatusInternalServerError, "internal server error")
+			return
+		}
+		if workload.Runtime != "js-isolate" {
+			s.logger.Error("cpu limit unsupported for isolate runtime", "workload", workloadName, "runtime", workload.Runtime)
+			writeJSONError(w, http.StatusInternalServerError, "internal server error")
+			return
+		}
+		cpuMs = quantity.MilliValue()
+		if cpuMs < 1 {
+			cpuMs = 1
+		}
+	}
 	cfg := protocol.IsolateRuntimeConfig{
 		Workload:            workloadName,
 		Runtime:             workload.Runtime,
@@ -380,7 +403,8 @@ func (s *Server) handleIsolateRuntimeConfig(w http.ResponseWriter, r *http.Reque
 		GatewayURL:          s.opts.ControlPlaneURL,
 		CapabilityToken:     token,
 		CapabilityExpiresAt: expires.UTC().Format(time.RFC3339),
-		TimeoutMs:           30000,
+		TimeoutMs:           timeoutMs,
+		CPUMs:               cpuMs,
 		MaxResponseBytes:    4 << 20,
 		MemoryLimitBytes:    memoryLimit,
 		AllowEgress:         !workload.Egress.IsDeny(),

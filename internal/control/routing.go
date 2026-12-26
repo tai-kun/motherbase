@@ -45,7 +45,7 @@ func (a capabilityAdapter) VerifyCapability(token string, now time.Time) (princi
 	return a.mgr.VerifyPrincipal(token, now)
 }
 
-const isolateRouteTimeout = 35 * time.Second
+const isolateRouteTimeoutMargin = 5 * time.Second
 
 type routeProvider struct {
 	srv *Server
@@ -133,7 +133,11 @@ func (p *routeProvider) workloadRoute(snap *snapshot, name string, workload *con
 			return gateway.Route{}, false
 		}
 		route.TargetURL = p.srv.opts.IsolateRunnerURL
-		route.Timeout = isolateRouteTimeout
+		timeoutMs := workload.TimeoutMs
+		if timeoutMs <= 0 {
+			timeoutMs = configspec.DefaultTimeoutMs
+		}
+		route.Timeout = time.Duration(timeoutMs)*time.Millisecond + isolateRouteTimeoutMargin
 		route.TargetHeaders = map[string]string{
 			protocol.WorkloadHeader:       name,
 			protocol.ArtifactDigestHeader: active.Digest,

@@ -255,6 +255,9 @@ func markPresence(s *Spec, doc *yaml.Node) {
 			if mappingValue(workloadNode, "replicas") != nil {
 				workload.replicasSet = true
 			}
+			if mappingValue(workloadNode, "timeout_ms") != nil {
+				workload.timeoutMsSet = true
+			}
 			markVolumePresence(&workload, workloadNode)
 			s.Workloads[keyNode.Value] = workload
 		}
