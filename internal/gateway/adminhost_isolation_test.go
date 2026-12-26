@@ -220,3 +220,31 @@ func TestGatewayNeverServesWorkloadRoutesOnAdminHost(t *testing.T) {
 		t.Fatal("workload route on admin host reached the admin plane")
 	}
 }
+
+func TestGatewayAdminHostBoundaryVariations(t *testing.T) {
+	t.Parallel()
+	_, _, g := adminIsoIsolationFixture(t)
+
+	t.Run("uppercase host is admin host", func(t *testing.T) {
+		rec := adminIsoServe(t, g, "LOCALHOST", http.MethodGet, "/api/items")
+		adminIsoRequireNotFound(t, rec, "workload route on LOCALHOST")
+		rec = adminIsoServe(t, g, "LOCALHOST", http.MethodGet, "/")
+		if rec.Code != http.StatusOK || rec.Header().Get("X-Admin-Plane") != "served" {
+			t.Fatalf("management plane on LOCALHOST = %d, want 200; body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("port-bearing host is admin host", func(t *testing.T) {
+		rec := adminIsoServe(t, g, "localhost:8080", http.MethodGet, "/api/items")
+		adminIsoRequireNotFound(t, rec, "workload route on localhost:8080")
+		rec = adminIsoServe(t, g, "localhost:8080", http.MethodGet, "/")
+		if rec.Code != http.StatusOK || rec.Header().Get("X-Admin-Plane") != "served" {
+			t.Fatalf("management plane on localhost:8080 = %d, want 200; body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("trailing dot host fails closed to 404 for the management plane", func(t *testing.T) {
+		rec := adminIsoServe(t, g, "localhost.", http.MethodGet, "/")
+		adminIsoRequireNotFound(t, rec, "management plane on localhost.")
+	})
+}
