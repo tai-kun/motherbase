@@ -1,0 +1,14 @@
+.chart {
+  width: 100%;
+  height: 56px;
+}
+
+.plot {
+  width: 100%;
+  height: 100%;
+}
+
+.fallback {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
