@@ -730,6 +730,10 @@ func rawRequest(t *testing.T, method, url string, body []byte, headers map[strin
 		t.Fatalf("NewRequest(%s %s) error = %v", method, url, err)
 	}
 	for key, value := range headers {
+		if key == "Host" {
+			req.Host = value
+			continue
+		}
 		req.Header.Set(key, value)
 	}
 	resp, err := http.DefaultClient.Do(req)

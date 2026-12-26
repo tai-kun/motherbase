@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	motherbasev1 "github.com/tai-kun/motherbase/gen/go/motherbase/v1"
+	"github.com/tai-kun/motherbase/gen/go/motherbase/v1/motherbasev1connect"
 	"github.com/tai-kun/motherbase/internal/auth"
 	"github.com/tai-kun/motherbase/internal/configspec"
 	"github.com/tai-kun/motherbase/internal/principal"
@@ -763,11 +764,13 @@ func TestSecureCookiesAndCSRFProtection(t *testing.T) {
 		t.Fatalf("secure logout clear cookies = %+v", clearCookies)
 	}
 
-	// Arrange: CSRF checks on cookie-authenticated requests
+	// Arrange: CSRF checks on cookie-authenticated requests against the admin host
+	// (contract: CSRF Origin validation compares against the admin host, which
+	// resolves to localhost when no admin_host/PublicURL is configured)
 	builtinEnv := newAuthEnv(t, nil)
 	_, setupCookie := builtinEnv.setupAdmin()
 	adminPair := cookiePair(t, setupCookie)
-	tokenResp, err := newRawClient(builtinEnv).CreateAPIToken(context.Background(), sessionRequest(&motherbasev1.CreateAPITokenRequest{
+	tokenResp, err := adminHostClient(builtinEnv).CreateAPIToken(context.Background(), sessionRequest(&motherbasev1.CreateAPITokenRequest{
 		Name: "csrf-token",
 		Role: motherbasev1.Role_ROLE_VIEWER,
 	}, adminPair))
@@ -787,27 +790,27 @@ func TestSecureCookiesAndCSRFProtection(t *testing.T) {
 		return r
 	}
 	// Act/Assert: cross-origin, missing-Origin, and scheme-mismatched writes are rejected
-	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodPost, "http://app.example.com/api", "https://evil.example.com")); err != nil || p.IsAuthenticated() {
+	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodPost, "http://localhost/api", "https://evil.example.com")); err != nil || p.IsAuthenticated() {
 		t.Errorf("cross-origin POST = %+v, %v, want anonymous", p, err)
 	}
-	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodPost, "http://app.example.com/api", "")); err != nil || p.IsAuthenticated() {
+	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodPost, "http://localhost/api", "")); err != nil || p.IsAuthenticated() {
 		t.Errorf("missing-origin POST = %+v, %v, want anonymous", p, err)
 	}
-	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodPost, "http://app.example.com/api", "https://app.example.com")); err != nil || p.IsAuthenticated() {
+	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodPost, "http://localhost/api", "https://localhost")); err != nil || p.IsAuthenticated() {
 		t.Errorf("scheme-mismatched POST = %+v, %v, want anonymous", p, err)
 	}
-	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodDelete, "http://app.example.com/api", "null")); err != nil || p.IsAuthenticated() {
+	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodDelete, "http://localhost/api", "null")); err != nil || p.IsAuthenticated() {
 		t.Errorf("null-origin DELETE = %+v, %v, want anonymous", p, err)
 	}
 	// Act/Assert: same-origin write and cross-origin safe method are allowed
-	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodPost, "http://app.example.com/api", "http://app.example.com")); err != nil || p.Kind != principal.KindSession {
+	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodPost, "http://localhost/api", "http://localhost")); err != nil || p.Kind != principal.KindSession {
 		t.Errorf("same-origin POST = %+v, %v, want session", p, err)
 	}
-	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodGet, "http://app.example.com/api", "https://evil.example.com")); err != nil || p.Kind != principal.KindSession {
+	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), newRequest(http.MethodGet, "http://localhost/api", "https://evil.example.com")); err != nil || p.Kind != principal.KindSession {
 		t.Errorf("cross-origin GET = %+v, %v, want session", p, err)
 	}
 	// Act/Assert: bearer tokens are exempt from cookie CSRF checks
-	bearerReq := newRequest(http.MethodPost, "http://app.example.com/api", "https://evil.example.com")
+	bearerReq := newRequest(http.MethodPost, "http://localhost/api", "https://evil.example.com")
 	bearerReq.Header.Set("Authorization", "Bearer "+tokenResp.Msg.Secret)
 	if p, err := builtinEnv.svc.AuthenticateRequest(context.Background(), bearerReq); err != nil || p.Kind != principal.KindAPIToken || p.TokenID == "" {
 		t.Errorf("bearer POST with foreign Origin = %+v, %v, want api token", p, err)
@@ -816,20 +819,44 @@ func TestSecureCookiesAndCSRFProtection(t *testing.T) {
 	// Act/Assert: Logout rejects cross-origin cookie requests without deleting the session
 	logoutReq := sessionRequest(&motherbasev1.LogoutRequest{}, adminPair)
 	logoutReq.Header().Set("Origin", "https://evil.example.com")
-	if _, err := newRawClient(builtinEnv).Logout(context.Background(), logoutReq); err != nil {
+	if _, err := adminHostClient(builtinEnv).Logout(context.Background(), logoutReq); err != nil {
 		t.Fatalf("cross-origin Logout() error = %v", err)
 	}
-	who, err = newRawClient(builtinEnv).WhoAmI(context.Background(), sessionRequest(&motherbasev1.WhoAmIRequest{}, adminPair))
+	who, err = adminHostClient(builtinEnv).WhoAmI(context.Background(), sessionRequest(&motherbasev1.WhoAmIRequest{}, adminPair))
 	if err != nil || !who.Msg.Authenticated || who.Msg.User.Username != "admin" {
 		t.Fatalf("session after cross-origin logout = %+v, %v, want authenticated", who, err)
 	}
-	if _, err := newRawClient(builtinEnv).Logout(context.Background(), sessionRequest(&motherbasev1.LogoutRequest{}, adminPair)); err != nil {
+	if _, err := adminHostClient(builtinEnv).Logout(context.Background(), sessionRequest(&motherbasev1.LogoutRequest{}, adminPair)); err != nil {
 		t.Fatalf("same-origin Logout() error = %v", err)
 	}
-	who, err = newRawClient(builtinEnv).WhoAmI(context.Background(), sessionRequest(&motherbasev1.WhoAmIRequest{}, adminPair))
+	who, err = adminHostClient(builtinEnv).WhoAmI(context.Background(), sessionRequest(&motherbasev1.WhoAmIRequest{}, adminPair))
 	if err != nil || who.Msg.Authenticated {
 		t.Fatalf("session after same-origin logout = %+v, %v, want anonymous", who, err)
 	}
+}
+
+type csrfAdminHostTransport struct {
+	base http.RoundTripper
+}
+
+func (t csrfAdminHostTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Host = "localhost"
+	if clone.Header.Get("Origin") == "" {
+		clone.Header.Set("Origin", "http://localhost")
+	}
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(clone)
+}
+
+func adminHostClient(env *authEnv) motherbasev1connect.AuthServiceClient {
+	hc := *env.server.Client()
+	hc.Jar = nil
+	hc.Transport = csrfAdminHostTransport{base: hc.Transport}
+	return motherbasev1connect.NewAuthServiceClient(&hc, env.server.URL)
 }
 
 func TestCSRFOriginSchemeWithPublicURL(t *testing.T) {

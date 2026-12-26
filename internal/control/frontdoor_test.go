@@ -245,6 +245,7 @@ gateway:
 	_, _ = gz.Write([]byte(`{"name":"GZIP","value":"` + strings.Repeat("y", 2<<20) + `"}`))
 	_ = gz.Close()
 	status, _, respBody := rawRequest(t, http.MethodPost, env.baseURL+"/motherbase.v1.SecretService/SetSecret", compressed.Bytes(), map[string]string{
+		"Host":                     adminHostTestHost,
 		"Authorization":            "Bearer " + env.adminToken,
 		"Content-Type":             "application/json",
 		"Content-Encoding":         "gzip",
