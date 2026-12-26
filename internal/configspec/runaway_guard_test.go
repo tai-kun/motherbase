@@ -18,18 +18,18 @@ workloads:
 `, runtime, artifact, extra)
 }
 
-func parseAndValidateRunaway(t *testing.T, yaml string) error {
+func parseAndValidateRunaway(t *testing.T, yaml string) (*Spec, error) {
 	t.Helper()
 	// Act
 	spec, err := Parse([]byte(yaml))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	errs := Validate(spec)
-	if len(errs) == 0 {
-		return nil
+	if len(errs) != 0 {
+		return nil, errs
 	}
-	return errs
+	return spec, nil
 }
 
 func TestIsolateRuntimeCPULimitAccepted(t *testing.T) {
@@ -37,8 +37,12 @@ func TestIsolateRuntimeCPULimitAccepted(t *testing.T) {
 	// 契約: 検証が受理しない場合、CPU 上限つき設定 push がすべて拒否されガード閉鎖が不可能になる。
 	// 本番コードが壊れたら（受理が取り消されたら）このテストは赤になる。
 	yaml := runawayYAML("js-isolate", "./a.js", "    resources:\n      cpu: 500m\n")
-	if err := parseAndValidateRunaway(t, yaml); err != nil {
+	spec, err := parseAndValidateRunaway(t, yaml)
+	if err != nil {
 		t.Fatalf("js-isolate resources.cpu accepted contract violated: %v", err)
+	}
+	if got := spec.Workloads["api"].Resources.CPU; got != "500m" {
+		t.Fatalf("parsed resources.cpu = %q, want retained 500m", got)
 	}
 }
 
@@ -46,7 +50,7 @@ func TestWasmIsolateCPULimitRemainsRejected(t *testing.T) {
 	// wazero には CPU metering がなく enforce 不能なため、wasm-isolate の resources.cpu は
 	// 黙って無制限にせず検証で拒否する（fail-closed）。
 	yaml := runawayYAML("wasm-isolate", "./a.wasm", "    resources:\n      cpu: 500m\n")
-	err := parseAndValidateRunaway(t, yaml)
+	_, err := parseAndValidateRunaway(t, yaml)
 	if err == nil {
 		t.Fatalf("wasm-isolate resources.cpu must be rejected (no CPU metering), got acceptance")
 	}
@@ -61,12 +65,12 @@ func TestIsolateWorkloadTimeoutMsAccepted(t *testing.T) {
 	// 検証が受理しなければ timeout を workload から設定できず固定 30s のまま。
 	for _, timeout := range []string{"1000", "30000", "300000"} {
 		yaml := runawayYAML("js-isolate", "./a.js", "    timeout_ms: "+timeout+"\n")
-		if err := parseAndValidateRunaway(t, yaml); err != nil {
+		if _, err := parseAndValidateRunaway(t, yaml); err != nil {
 			t.Fatalf("timeout_ms %s must be accepted: %v", timeout, err)
 		}
 	}
 	yaml := runawayYAML("js-isolate", "./a.js", "")
-	if err := parseAndValidateRunaway(t, yaml); err != nil {
+	if _, err := parseAndValidateRunaway(t, yaml); err != nil {
 		t.Fatalf("absent timeout_ms must be accepted (default 30000): %v", err)
 	}
 }
@@ -84,7 +88,7 @@ func TestIsolateWorkloadTimeoutMsRejected(t *testing.T) {
 	}
 	for _, tt := range tests {
 		yaml := runawayYAML("js-isolate", "./a.js", "    timeout_ms: "+tt.timeout+"\n")
-		err := parseAndValidateRunaway(t, yaml)
+		_, err := parseAndValidateRunaway(t, yaml)
 		if err == nil {
 			t.Fatalf("%s: timeout_ms %s must be rejected", tt.name, tt.timeout)
 		}
@@ -97,7 +101,7 @@ func TestIsolateWorkloadTimeoutMsRejected(t *testing.T) {
 func TestPodRuntimeResourcesRemainValid(t *testing.T) {
 	// 既存契約: pod runtime の resources.cpu/memory は従来どおり受理。
 	yaml := "project:\n  name: app\nworkloads:\n  api:\n    runtime: go-pod\n    artifact: ./a\n    resources:\n      cpu: 500m\n      memory: 512Mi\n"
-	if err := parseAndValidateRunaway(t, yaml); err != nil {
+	if _, err := parseAndValidateRunaway(t, yaml); err != nil {
 		t.Fatalf("pod resources contract violated: %v", err)
 	}
 }
