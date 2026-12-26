@@ -424,6 +424,9 @@ func New(opts Options) (*Server, error) { //nolint:gocritic // public API takes 
 	}
 	srv.s3Service = s3Service
 	cleanups = append(cleanups, s3Service.Close)
+	if retryErr := srv.retryS3PurgeDebts(context.Background()); retryErr != nil {
+		logger.Error("retry pending s3 bucket purges at startup failed", "error", retryErr)
+	}
 
 	srv.logService = logging.NewService(st, broadcaster, authorizer)
 	srv.hostCollector = hostmonitor.New(hostmonitor.Options{
