@@ -1,11 +1,28 @@
 import type { JSX } from "@solidjs/web";
 import { Portal } from "@solidjs/web";
-import { Show, onSettled, createUniqueId } from "solid-js";
+import { Button as UiButton } from "@ui-sdk/solid/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogTitle,
+  DialogContent,
+  DialogDescription,
+} from "@ui-sdk/solid/dialog";
+import { Show, onSettled, createSignal } from "solid-js";
 
 import { ElementRef } from "../_element-ref.js";
 import type { Tone } from "../_labels.js";
 
 import styles from "./ui.module.css";
+
+export { Button } from "./button.js";
+export type { ButtonSize, ButtonProps, ButtonVariant } from "./button.js";
+export { Input } from "./input.js";
+export type { InputProps } from "./input.js";
+export { Select } from "./select.js";
+export type { SelectProps, SelectOption } from "./select.js";
+export { Tabs } from "./tabs.js";
+export type { TabItem, TabsProps } from "./tabs.js";
 
 export type BannerTone = "info" | "success" | "warning" | "error";
 
@@ -38,14 +55,14 @@ export function Banner(props: BannerProps): JSX.Element {
     >
       <div class={styles["bannerContent"]}>{props.children}</div>
       <Show when={props.onDismiss}>
-        <button
+        <UiButton
           type="button"
           class={styles["bannerDismiss"]}
           onClick={() => props.onDismiss?.()}
           aria-label="通知を閉じる"
         >
           ×
-        </button>
+        </UiButton>
       </Show>
     </div>
   );
@@ -98,9 +115,9 @@ export function ErrorState(props: ErrorStateProps): JSX.Element {
     <div role="alert" class={styles["errorState"]}>
       <p>{props.message}</p>
       <Show when={props.onRetry}>
-        <button type="button" class={styles["retryButton"]} onClick={() => props.onRetry?.()}>
+        <UiButton type="button" class={styles["retryButton"]} onClick={() => props.onRetry?.()}>
           再試行
-        </button>
+        </UiButton>
       </Show>
     </div>
   );
@@ -163,17 +180,34 @@ function isFocusableElement(element: Element | null): element is HTMLElement {
   return element !== null && "focus" in element && typeof element.focus === "function";
 }
 
+function modalClass(props: ModalProps): string {
+  if (props.tone === "danger") {
+    return `${styles["dialog"] ?? ""} ${styles["dialogDanger"] ?? ""}`;
+  }
+
+  return styles["dialog"] ?? "";
+}
+
 /** キーボード操作とフォーカス管理を備えたモーダルダイアログです。 */
 export function Modal(props: ModalProps): JSX.Element {
-  const titleId = createUniqueId();
-  const bodyId = createUniqueId();
   const dialog = new ElementRef<HTMLDivElement>();
+  const backdrop = new ElementRef<HTMLDivElement>();
+  const [closed, setClosed] = createSignal(false);
+
+  const requestClose = (): void => {
+    if (closed()) {
+      return;
+    }
+    setClosed(true);
+    props.onClose();
+  };
+
   onSettled(() => {
     const previousFocus = document.activeElement;
-    const backdrop = dialog.value?.parentElement ?? null;
+    const backdropElement = backdrop.value;
     const inertElements: { element: Element; wasInert: boolean }[] = [];
     for (const child of Array.from(document.body.children)) {
-      if (child !== backdrop) {
+      if (child !== backdropElement) {
         inertElements.push({
           element: child,
           wasInert: child.hasAttribute("inert"),
@@ -181,8 +215,11 @@ export function Modal(props: ModalProps): JSX.Element {
         child.setAttribute("inert", "");
       }
     }
-    const listener = (event: KeyboardEvent) => {
-      handleDialogKeydown(event, dialog.value, props.onClose);
+    const listener = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented) {
+        return;
+      }
+      handleDialogKeydown(event, dialog.value, requestClose);
     };
     window.addEventListener("keydown", listener);
     dialog.value?.focus();
@@ -202,40 +239,43 @@ export function Modal(props: ModalProps): JSX.Element {
   return (
     <Portal>
       <div
+        ref={backdrop.assign}
         class={styles["backdrop"]}
         onClick={(event) => {
           if (event.target === event.currentTarget) {
-            props.onClose();
+            requestClose();
           }
         }}
       >
-        <div
-          ref={dialog.assign}
-          role="dialog"
-          class={[styles["dialog"], props.tone === "danger" ? styles["dialogDanger"] : undefined]}
-          tabindex="-1"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          aria-describedby={bodyId}
+        <Dialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) {
+              requestClose();
+            }
+          }}
         >
-          <header class={styles["dialogHeader"]}>
-            <h2 id={titleId} class={styles["dialogTitle"]}>
-              {props.title}
-            </h2>
-            <button
-              type="button"
-              class={styles["dialogClose"]}
-              onClick={() => props.onClose()}
-              aria-label="閉じる"
+          <DialogContent
+            ref={dialog.assign}
+            class={modalClass(props)}
+            inline
+            initialFocus="content"
+          >
+            <header class={styles["dialogHeader"]}>
+              <DialogTitle class={styles["dialogTitle"]}>{props.title}</DialogTitle>
+              <DialogClose class={styles["dialogClose"]} aria-label="閉じる">
+                ×
+              </DialogClose>
+            </header>
+            <DialogDescription
+              class={styles["dialogBody"]}
+              render={(descriptionProps) => <div {...descriptionProps} />}
             >
-              ×
-            </button>
-          </header>
-          <div id={bodyId} class={styles["dialogBody"]}>
-            {props.children}
-          </div>
-          <footer class={styles["dialogFooter"]}>{props.footer}</footer>
-        </div>
+              {props.children}
+            </DialogDescription>
+            <footer class={styles["dialogFooter"]}>{props.footer}</footer>
+          </DialogContent>
+        </Dialog>
       </div>
     </Portal>
   );

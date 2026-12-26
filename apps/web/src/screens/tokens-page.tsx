@@ -9,7 +9,17 @@ import { hasErrorCode, describeError } from "../_errors.js";
 import { formatTimestamp } from "../_format.js";
 import { roleLabel } from "../_labels.js";
 import { queryDataOrNull, tokensQueryOptions } from "../_queries.js";
-import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
+import {
+  Badge,
+  Input,
+  Modal,
+  Banner,
+  Button,
+  Select,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 import styles from "./tokens-page.module.css";
@@ -20,6 +30,10 @@ export interface TokensPageProps {
 
 const TOKEN_ROLES = [Role.VIEWER, Role.OPERATOR, Role.ADMIN] as const;
 type TokenRole = (typeof TOKEN_ROLES)[number];
+const TOKEN_OPTIONS = TOKEN_ROLES.map((item) => ({
+  label: roleLabel(item),
+  value: item.toString(),
+}));
 
 interface CreatedToken {
   readonly name: string;
@@ -179,14 +193,9 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
           </p>
         </div>
         <div class={shared["pageActions"]}>
-          <button
-            type="button"
-            class={shared["button"]}
-            disabled={loading()}
-            onClick={() => void loadTokens()}
-          >
+          <Button disabled={loading()} onClick={() => void loadTokens()}>
             {loading() ? "更新中…" : "更新"}
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -248,16 +257,10 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
                 </p>
               </Show>
               <div class={styles["secretActions"]}>
-                <button
-                  type="button"
-                  class={shared["button"]}
-                  onClick={() => void handleCopySecret()}
-                >
+                <Button onClick={() => void handleCopySecret()}>
                   {copied() ? "コピーしました" : "シークレットをコピー"}
-                </button>
-                <button type="button" class={shared["button"]} onClick={dismissCreated}>
-                  閉じる
-                </button>
+                </Button>
+                <Button onClick={dismissCreated}>閉じる</Button>
               </div>
             </section>
           )}
@@ -281,54 +284,35 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
               </Banner>
             </Show>
             <form class={shared["toolbar"]} onSubmit={(event) => void handleCreate(event)}>
-              <div class={shared["field"]}>
-                <label for="token-name" class={shared["fieldLabel"]}>
-                  トークン名
-                </label>
-                <input
-                  id="token-name"
-                  name="name"
-                  type="text"
-                  class={shared["input"]}
-                  value={name()}
-                  disabled={creating()}
-                  placeholder="例: ci-deploy"
-                  autocomplete="off"
-                  onInput={(event) => setName(event.currentTarget.value)}
-                />
-              </div>
-              <div class={shared["field"]}>
-                <label for="token-role" class={shared["fieldLabel"]}>
-                  ロール
-                </label>
-                <select
-                  id="token-role"
-                  name="role"
-                  class={shared["select"]}
-                  value={role().toString()}
-                  disabled={creating()}
-                  onChange={(event) => {
-                    const selected = TOKEN_ROLES.find(
-                      (item) => item.toString() === event.currentTarget.value,
-                    );
-                    if (selected !== undefined) {
-                      setRole(selected);
-                    }
-                  }}
-                >
-                  <For each={TOKEN_ROLES}>
-                    {(item) => <option value={item.toString()}>{roleLabel(item)}</option>}
-                  </For>
-                </select>
-              </div>
+              <Input
+                id="token-name"
+                name="name"
+                type="text"
+                label="トークン名"
+                value={name()}
+                disabled={creating()}
+                placeholder="例: ci-deploy"
+                autocomplete="off"
+                onValueChange={setName}
+              />
+              <Select
+                id="token-role"
+                name="role"
+                label="ロール"
+                value={role().toString()}
+                options={TOKEN_OPTIONS}
+                disabled={creating()}
+                onValueChange={(value) => {
+                  const selected = TOKEN_ROLES.find((item) => item.toString() === value);
+                  if (selected !== undefined) {
+                    setRole(selected);
+                  }
+                }}
+              />
               <div class={shared["pageActions"]}>
-                <button
-                  type="submit"
-                  class={[shared["button"], shared["buttonPrimary"]]}
-                  disabled={creating()}
-                >
+                <Button type="submit" variant="primary" disabled={creating()}>
                   {creating() ? "作成中…" : "トークンを作成"}
-                </button>
+                </Button>
               </div>
             </form>
           </div>
@@ -399,17 +383,13 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
                                 when={!isRevoked(token)}
                                 fallback={<span class={shared["muted"]}>—</span>}
                               >
-                                <button
-                                  type="button"
-                                  class={[
-                                    shared["button"],
-                                    shared["buttonDanger"],
-                                    shared["buttonSmall"],
-                                  ]}
+                                <Button
+                                  size="small"
+                                  variant="danger"
                                   onClick={() => openRevoke(token)}
                                 >
                                   失効…
-                                </button>
+                                </Button>
                               </Show>
                             </td>
                           </tr>
@@ -431,22 +411,16 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
             title="API トークンの失効"
             footer={
               <>
-                <button
-                  type="button"
-                  class={shared["button"]}
-                  disabled={revokeBusy()}
-                  onClick={() => setRevokeTarget(null)}
-                >
+                <Button disabled={revokeBusy()} onClick={() => setRevokeTarget(null)}>
                   キャンセル
-                </button>
-                <button
-                  type="button"
-                  class={[shared["button"], shared["buttonDanger"]]}
+                </Button>
+                <Button
+                  variant="danger"
                   disabled={revokeBusy()}
                   onClick={() => void handleRevoke()}
                 >
                   {revokeBusy() ? "失効中…" : "失効する"}
-                </button>
+                </Button>
               </>
             }
             onClose={() => {

@@ -6,9 +6,8 @@ import { describeError } from "../_errors.js";
 import { authModeLabel, perimeterProviderLabel } from "../_labels.js";
 import { loginWithPasskey } from "../_passkey.client.js";
 import { relativeRedirectTarget } from "../_routing.js";
-import { Banner, LoadingState } from "../components/ui.js";
+import { Badge, Input, Banner, Button, LoadingState } from "../components/ui.js";
 
-import shared from "../components/page.module.css";
 import styles from "./auth-screen.module.css";
 
 export interface AuthScreenProps {
@@ -66,60 +65,41 @@ function SetupAdminForm(props: SetupAdminFormProps): JSX.Element {
       <Show when={error()}>
         <Banner tone="error">{error()}</Banner>
       </Show>
-      <div class={shared["field"]}>
-        <label for="setup-token" class={shared["fieldLabel"]}>
-          ブートストラップトークン
-        </label>
-        <input
-          id="setup-token"
-          name="bootstrapToken"
-          type="password"
-          class={shared["input"]}
-          value={bootstrapToken()}
-          required
-          placeholder="起動ログのセットアップトークン"
-          autocomplete="off"
-          onInput={(event) => setBootstrapToken(event.currentTarget.value)}
-        />
-      </div>
-      <div class={shared["field"]}>
-        <label for="setup-username" class={shared["fieldLabel"]}>
-          管理者ユーザー名
-        </label>
-        <input
-          id="setup-username"
-          name="username"
-          type="text"
-          class={shared["input"]}
-          value={username()}
-          required
-          placeholder="admin"
-          autocomplete="username"
-          onInput={(event) => setUsername(event.currentTarget.value)}
-        />
-      </div>
-      <div class={shared["field"]}>
-        <label for="setup-password" class={shared["fieldLabel"]}>
-          パスワード
-        </label>
-        <input
-          id="setup-password"
-          name="password"
-          type="password"
-          class={shared["input"]}
-          value={password()}
-          required
-          autocomplete="new-password"
-          onInput={(event) => setPassword(event.currentTarget.value)}
-        />
-      </div>
-      <button
-        type="submit"
-        class={[shared["button"], shared["buttonPrimary"], styles["submit"]]}
-        disabled={submitting()}
-      >
+      <Input
+        id="setup-token"
+        name="bootstrapToken"
+        type="password"
+        label="ブートストラップトークン"
+        value={bootstrapToken()}
+        required
+        placeholder="起動ログのセットアップトークン"
+        autocomplete="off"
+        onValueChange={setBootstrapToken}
+      />
+      <Input
+        id="setup-username"
+        name="username"
+        type="text"
+        label="管理者ユーザー名"
+        value={username()}
+        required
+        placeholder="admin"
+        autocomplete="username"
+        onValueChange={setUsername}
+      />
+      <Input
+        id="setup-password"
+        name="password"
+        type="password"
+        label="パスワード"
+        value={password()}
+        required
+        autocomplete="new-password"
+        onValueChange={setPassword}
+      />
+      <Button type="submit" class={styles["submit"]} variant="primary" disabled={submitting()}>
         {submitting() ? "作成中…" : "管理者を作成"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -213,42 +193,28 @@ function LoginPanel(props: LoginPanelProps): JSX.Element {
       </Show>
       <Show when={props.status.passwordEnabled}>
         <form class={styles["form"]} onSubmit={(event) => void handlePasswordLogin(event)}>
-          <div class={shared["field"]}>
-            <label for="login-username" class={shared["fieldLabel"]}>
-              ユーザー名
-            </label>
-            <input
-              id="login-username"
-              name="username"
-              type="text"
-              class={shared["input"]}
-              value={username()}
-              placeholder="admin"
-              autocomplete="username"
-              onInput={(event) => setUsername(event.currentTarget.value)}
-            />
-          </div>
-          <div class={shared["field"]}>
-            <label for="login-password" class={shared["fieldLabel"]}>
-              パスワード
-            </label>
-            <input
-              id="login-password"
-              name="password"
-              type="password"
-              class={shared["input"]}
-              value={password()}
-              autocomplete="current-password"
-              onInput={(event) => setPassword(event.currentTarget.value)}
-            />
-          </div>
-          <button
-            type="submit"
-            class={[shared["button"], shared["buttonPrimary"], styles["submit"]]}
-            disabled={submitting()}
-          >
+          <Input
+            id="login-username"
+            name="username"
+            type="text"
+            label="ユーザー名"
+            value={username()}
+            placeholder="admin"
+            autocomplete="username"
+            onValueChange={setUsername}
+          />
+          <Input
+            id="login-password"
+            name="password"
+            type="password"
+            label="パスワード"
+            value={password()}
+            autocomplete="current-password"
+            onValueChange={setPassword}
+          />
+          <Button type="submit" class={styles["submit"]} variant="primary" disabled={submitting()}>
             {submitting() ? "サインイン中…" : "サインイン"}
-          </button>
+          </Button>
         </form>
       </Show>
       <Show when={!props.status.passwordEnabled}>
@@ -260,24 +226,22 @@ function LoginPanel(props: LoginPanelProps): JSX.Element {
             <span>または</span>
           </div>
           <Show when={props.status.passkeyEnabled}>
-            <button
-              type="button"
-              class={[shared["button"], styles["altButton"]]}
+            <Button
+              class={styles["altButton"]}
               disabled={passkeyBusy()}
               onClick={() => void handlePasskeyLogin()}
             >
               {passkeyBusy() ? "パスキーを確認中…" : "パスキーでサインイン"}
-            </button>
+            </Button>
           </Show>
           <Show when={props.status.oidcEnabled}>
-            <button
-              type="button"
-              class={[shared["button"], styles["altButton"]]}
+            <Button
+              class={styles["altButton"]}
               disabled={oidcBusy()}
               onClick={() => void handleOidcLogin()}
             >
               {oidcBusy() ? "リダイレクト中…" : "OIDC でサインイン"}
-            </button>
+            </Button>
           </Show>
         </div>
       </Show>
@@ -316,7 +280,7 @@ export function AuthScreen(props: AuthScreenProps): JSX.Element {
               <span>MotherBase</span>
             </div>
             <Show when={props.status.setupRequired}>
-              <span class={styles["badge"]}>セットアップ</span>
+              <Badge tone="warning">セットアップ</Badge>
             </Show>
           </div>
           <Show when={props.notice}>
