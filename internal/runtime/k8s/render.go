@@ -43,11 +43,20 @@ const (
 	tokenEnvName                       = "MOTHERBASE_WORKLOAD_TOKEN"
 	workloadEnvName                    = "MOTHERBASE_WORKLOAD"
 	controlURLEnvName                  = "MOTHERBASE_CONTROL_URL"
+	controlCAFileEnvName               = "MOTHERBASE_CONTROL_CA_FILE"
+	nodeExtraCACertsEnvName            = "NODE_EXTRA_CA_CERTS"
+	sslCertFileEnvName                 = "SSL_CERT_FILE"
 	listenEnvName                      = "MOTHERBASE_LISTEN"
 	probeListenEnvName                 = "MOTHERBASE_PROBE_LISTEN"
 	memoryLimitEnvName                 = "MOTHERBASE_MEMORY_LIMIT_BYTES"
 	homeEnvName                        = "HOME"
 	tmpDirEnvName                      = "TMPDIR"
+	controlTLSVolumeName               = "control-tls"
+	controlTLSCAMountPath              = "/etc/motherbase/internal-tls"
+	controlTLSCAKey                    = "ca.crt"
+	controlTLSCAFileName               = "ca.crt"
+	defaultControlPlaneCASecret        = "motherbase-internal-tls"
+	defaultControlPlaneTLSPort   int32 = 8443
 	workloadProbePort            int32 = 8081
 	tokenSecretKey                     = "token"
 	controlPlaneNameLabel              = "app.kubernetes.io/name"
@@ -95,6 +104,13 @@ type RenderOptions struct {
 	ControlPlaneLabels            map[string]string
 	ControlPlaneNamespace         string
 	ControlPlanePort              int32
+	// ControlPlaneCASecret names the Secret carrying the control plane CA
+	// (key ca.crt). Used when ControlPlaneURL is https. Empty selects the
+	// installer default.
+	ControlPlaneCASecret string
+	// ControlPlaneTLSPort is the control plane's internal TLS container port,
+	// opened in workload egress when ControlPlaneURL is https.
+	ControlPlaneTLSPort int32
 }
 
 type normalizedRenderOptions struct {
@@ -113,6 +129,9 @@ type normalizedRenderOptions struct {
 	controlPlaneLabels            map[string]string
 	controlPlaneNamespace         string
 	controlPlanePort              int32
+	controlPlaneCASecret          string
+	controlPlaneTLSPort           int32
+	controlPlaneTLS               bool
 }
 
 // ResourceName returns the base Kubernetes resource name for a workload.
@@ -236,6 +255,18 @@ func normalizeRenderOptions(opts *RenderOptions) (normalizedRenderOptions, error
 	if controlPlanePort < 1 || controlPlanePort > 65535 {
 		return normalizedRenderOptions{}, fmt.Errorf("k8s: control plane port %d is out of range", controlPlanePort)
 	}
+	controlPlaneTLSPort := opts.ControlPlaneTLSPort
+	if controlPlaneTLSPort == 0 {
+		controlPlaneTLSPort = defaultControlPlaneTLSPort
+	}
+	if controlPlaneTLSPort < 1 || controlPlaneTLSPort > 65535 {
+		return normalizedRenderOptions{}, fmt.Errorf("k8s: control plane TLS port %d is out of range", controlPlaneTLSPort)
+	}
+	controlPlaneCASecret := opts.ControlPlaneCASecret
+	if controlPlaneCASecret == "" {
+		controlPlaneCASecret = defaultControlPlaneCASecret
+	}
+	controlPlaneTLS := strings.HasPrefix(strings.ToLower(controlPlaneURL), "https://")
 	controlPlaneLabels := map[string]string{
 		controlPlaneNameLabel: defaultControlPlaneNameValue,
 		managedComponentLabel: defaultControlPlaneComponent,
@@ -265,6 +296,9 @@ func normalizeRenderOptions(opts *RenderOptions) (normalizedRenderOptions, error
 		controlPlaneLabels:            controlPlaneLabels,
 		controlPlaneNamespace:         controlPlaneNamespace,
 		controlPlanePort:              controlPlanePort,
+		controlPlaneCASecret:          controlPlaneCASecret,
+		controlPlaneTLSPort:           controlPlaneTLSPort,
+		controlPlaneTLS:               controlPlaneTLS,
 	}, nil
 }
 
@@ -438,6 +472,14 @@ func renderContainerEnv(workload string, opts *normalizedRenderOptions, memoryLi
 		{Name: homeEnvName, Value: artifactTmpMountPath},
 		{Name: tmpDirEnvName, Value: artifactTmpMountPath},
 	}
+	if opts.controlPlaneTLS {
+		caFile := controlTLSCAMountPath + "/" + controlTLSCAFileName
+		env = append(env,
+			corev1.EnvVar{Name: controlCAFileEnvName, Value: caFile},
+			corev1.EnvVar{Name: sslCertFileEnvName, Value: caFile},
+			corev1.EnvVar{Name: nodeExtraCACertsEnvName, Value: caFile},
+		)
+	}
 	env = append(env, corev1.EnvVar{
 		Name: tokenEnvName,
 		ValueFrom: &corev1.EnvVarSource{
@@ -573,6 +615,22 @@ func renderWorkloadVolumes(workloadName string, workload *configspec.WorkloadSpe
 		Name:      artifactTmpVolumeName,
 		MountPath: artifactTmpMountPath,
 	}}
+	if opts.controlPlaneTLS {
+		volumes = append(volumes, corev1.Volume{
+			Name: controlTLSVolumeName,
+			VolumeSource: corev1.VolumeSource{
+				Secret: &corev1.SecretVolumeSource{
+					SecretName: opts.controlPlaneCASecret,
+					Items:      []corev1.KeyToPath{{Key: controlTLSCAKey, Path: controlTLSCAFileName}},
+				},
+			},
+		})
+		mounts = append(mounts, corev1.VolumeMount{
+			Name:      controlTLSVolumeName,
+			MountPath: controlTLSCAMountPath,
+			ReadOnly:  true,
+		})
+	}
 	volumeNames := sortedVolumeNames(workload.Volumes)
 	claims := make([]runtime.Object, 0, len(volumeNames))
 	hasPersistentVolume := false
@@ -633,7 +691,7 @@ func renderWorkloadVolumes(workloadName string, workload *configspec.WorkloadSpe
 
 func isReservedVolumeName(name string) bool {
 	switch name {
-	case artifactTmpVolumeName, "motherbase-data":
+	case artifactTmpVolumeName, controlTLSVolumeName, "motherbase-data":
 		return true
 	default:
 		return false
@@ -743,6 +801,12 @@ func renderEgressRules(ctx context.Context, egress configspec.EgressPolicy, opts
 				Port:     portPtr(opts.controlPlanePort),
 			}},
 		},
+	}
+	if opts.controlPlaneTLS {
+		rules[1].Ports = append(rules[1].Ports, networkingv1.NetworkPolicyPort{
+			Protocol: protocolPtr(corev1.ProtocolTCP),
+			Port:     portPtr(opts.controlPlaneTLSPort),
+		})
 	}
 	switch {
 	case egress.IsDeny():

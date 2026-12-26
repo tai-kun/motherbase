@@ -33,6 +33,7 @@ type IsolateRunnerOptions struct {
 	ProbeListen    string
 	ControlURL     string
 	InternalSecret string
+	ControlCAFile  string
 	WorkerdBin     string
 	RuntimeDir     string
 }
@@ -88,6 +89,7 @@ func bindIsolateRunnerFlags(fs *flag.FlagSet, opts *IsolateRunnerOptions, getenv
 	fs.StringVar(&opts.Listen, "listen", envOr(getenv, "MOTHERBASE_LISTEN", defaultIsolateListen), "listen address (env MOTHERBASE_LISTEN)")
 	fs.StringVar(&opts.ProbeListen, "probe-listen", envOr(getenv, "MOTHERBASE_PROBE_LISTEN", defaultIsolateProbeListen), "probe listen address (env MOTHERBASE_PROBE_LISTEN)")
 	fs.StringVar(&opts.ControlURL, "control-url", envOr(getenv, "MOTHERBASE_CONTROL_URL", defaultIsolateControlURL), "control plane URL (env MOTHERBASE_CONTROL_URL)")
+	fs.StringVar(&opts.ControlCAFile, "control-ca-file", envOr(getenv, "MOTHERBASE_CONTROL_CA_FILE", ""), "CA certificate for the control plane TLS connection (env MOTHERBASE_CONTROL_CA_FILE)")
 	fs.StringVar(&opts.InternalSecret, "internal-secret", getenv("MOTHERBASE_INTERNAL_SECRET"), "internal secret shared with control (env MOTHERBASE_INTERNAL_SECRET)")
 	fs.StringVar(&opts.WorkerdBin, "workerd-bin", envOr(getenv, "MOTHERBASE_WORKERD_BIN", defaultWorkerdBin), "workerd binary path (env MOTHERBASE_WORKERD_BIN)")
 	fs.StringVar(&opts.RuntimeDir, "runtime-dir", envOr(getenv, "MOTHERBASE_RUNTIME_DIR", ""), "writable runtime directory (env MOTHERBASE_RUNTIME_DIR)")
@@ -102,6 +104,7 @@ func RunIsolateRunner(ctx context.Context, opts IsolateRunnerOptions) error {
 		DataDir:        opts.DataDir,
 		ControlURL:     opts.ControlURL,
 		InternalSecret: opts.InternalSecret,
+		ControlCAFile:  opts.ControlCAFile,
 		WorkerdBin:     opts.WorkerdBin,
 		RuntimeDir:     opts.RuntimeDir,
 		Logger:         logger,

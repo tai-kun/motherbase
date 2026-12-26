@@ -25,6 +25,7 @@ const (
 type PodWrapperOptions struct {
 	DataDir          string
 	ControlURL       string
+	ControlCAFile    string
 	Workload         string
 	ListenAddr       string
 	ProbeListen      string
@@ -91,6 +92,7 @@ func ParsePodWrapperOptions(args []string, getenv func(string) string) (PodWrapp
 func bindPodWrapperFlags(fs *flag.FlagSet, opts *PodWrapperOptions, getenv func(string) string) error {
 	fs.StringVar(&opts.DataDir, "data-dir", envOr(getenv, "MOTHERBASE_DATA_DIR", defaultPodDataDir), "data directory (env MOTHERBASE_DATA_DIR)")
 	fs.StringVar(&opts.ControlURL, "control-url", envOr(getenv, "MOTHERBASE_CONTROL_URL", ""), "control plane URL (env MOTHERBASE_CONTROL_URL)")
+	fs.StringVar(&opts.ControlCAFile, "control-ca-file", envOr(getenv, "MOTHERBASE_CONTROL_CA_FILE", ""), "CA certificate for the control plane TLS connection (env MOTHERBASE_CONTROL_CA_FILE)")
 	fs.StringVar(&opts.Workload, "workload", envOr(getenv, "MOTHERBASE_WORKLOAD", ""), "workload name (env MOTHERBASE_WORKLOAD)")
 	fs.StringVar(&opts.ListenAddr, "listen", envOr(getenv, "MOTHERBASE_LISTEN", defaultPodListen), "listen address (env MOTHERBASE_LISTEN)")
 	fs.StringVar(&opts.ProbeListen, "probe-listen", envOr(getenv, "MOTHERBASE_PROBE_LISTEN", ""), "dedicated probe listen address, empty disables (env MOTHERBASE_PROBE_LISTEN)")
@@ -118,6 +120,7 @@ func RunPodWrapper(ctx context.Context, opts PodWrapperOptions) (int, error) {
 		Workload:         opts.Workload,
 		DataDir:          opts.DataDir,
 		ControlURL:       opts.ControlURL,
+		ControlCAFile:    opts.ControlCAFile,
 		ListenAddr:       opts.ListenAddr,
 		ProbeListen:      opts.ProbeListen,
 		WorkloadToken:    opts.WorkloadToken,

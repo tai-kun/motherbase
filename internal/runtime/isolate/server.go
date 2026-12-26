@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -51,9 +53,13 @@ type Options struct {
 	DataDir string
 	// RuntimeDir is the writable directory for workerd configs and processes; it defaults to
 	// <DataDir>/.runtime when empty.
-	RuntimeDir            string
-	ControlURL            string
-	InternalSecret        string
+	RuntimeDir string
+	ControlURL string
+	// InternalSecret authenticates runner-to-control requests.
+	InternalSecret string
+	// ControlCAFile is the PEM CA bundle used to verify the control plane's
+	// TLS certificate when ControlURL is https. Empty uses the system roots.
+	ControlCAFile         string
 	WorkerdBin            string
 	NodeBin               string
 	MaxConcurrent         int
@@ -188,6 +194,13 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 10 * time.Second}
+	}
+	if strings.TrimSpace(opts.ControlCAFile) != "" {
+		client, err := controlCAPoolClient(opts.ControlCAFile, opts.HTTPClient.Timeout)
+		if err != nil {
+			return nil, fmt.Errorf("isolate: load control CA: %w", err)
+		}
+		opts.HTTPClient = client
 	}
 	forwardClient := *opts.HTTPClient
 	forwardClient.Timeout = 0
@@ -773,6 +786,26 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(data)
+}
+
+// controlCAPoolClient returns a client whose TLS transport trusts only the CA
+// bundle at caFile, preserving the given timeout.
+func controlCAPoolClient(caFile string, timeout time.Duration) (*http.Client, error) {
+	caPEM, err := os.ReadFile(caFile) //nolint:gosec // CA path comes from the readOnly mounted Secret volume.
+	if err != nil {
+		return nil, fmt.Errorf("read control CA file: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		return nil, fmt.Errorf("control CA file %s contains no PEM certificates", caFile)
+	}
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("default transport is not *http.Transport")
+	}
+	tlsTransport := transport.Clone()
+	tlsTransport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12} //nolint:gosec // minimum TLS version is pinned explicitly
+	return &http.Client{Timeout: timeout, Transport: tlsTransport}, nil
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

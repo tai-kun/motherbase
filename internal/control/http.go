@@ -389,7 +389,20 @@ func (s *Server) handleIsolateRuntimeConfig(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) verifyPodWorkloadToken(r *http.Request, workloadName string) bool {
-	token := r.Header.Get(protocol.WorkloadTokenHeader)
+	return s.workloadTokenAuthorized(r.Header.Get(protocol.WorkloadTokenHeader), workloadName)
+}
+
+// workloadTokenAuthorized validates a workload bootstrap token against the
+// deterministic HMAC value and rejects it once the configuration revision the
+// token was minted under is older than workloadBootstrapTokenTTL (fail-closed).
+func (s *Server) workloadTokenAuthorized(token, workloadName string) bool {
+	snap := s.currentState()
+	if snap == nil || snap.revision.UpdatedAt.IsZero() {
+		return false
+	}
+	if s.now().After(snap.revision.UpdatedAt.Add(workloadBootstrapTokenTTL)) {
+		return false
+	}
 	return constantTimeEqual(token, WorkloadBootstrapToken(s.opts.InternalSecret, workloadName))
 }
 
@@ -623,7 +636,7 @@ func (s *Server) handleRuntimeLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid workload")
 		return
 	}
-	if !constantTimeEqual(r.Header.Get(protocol.WorkloadTokenHeader), WorkloadBootstrapToken(s.opts.InternalSecret, batch.Workload)) {
+	if !s.workloadTokenAuthorized(r.Header.Get(protocol.WorkloadTokenHeader), batch.Workload) {
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
