@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"reflect"
 	"slices"
 	"strconv"
@@ -681,6 +682,7 @@ func TestInstallerK3dFreshCluster(t *testing.T) {
 				!strings.Contains(out.String(), "MOTHERBASE_API_URL=http://localhost:9090") {
 				t.Fatalf("output missing URL: %s", out.String())
 			}
+			requireWorkloadURLOutput(t, out.String())
 			docs := parseDocs(t, []byte(apply.stdin))
 			secret := findDoc(t, docs, "Secret", "motherbase-secrets")
 			encodedToken := lookupString(t, secret, "data", "bootstrap-token")
@@ -774,6 +776,7 @@ func TestInstallerK3dExistingClusterReusesCredentials(t *testing.T) {
 	if !strings.Contains(out.String(), "http://localhost:19091") {
 		t.Fatalf("output missing derived URL: %s", out.String())
 	}
+	requireWorkloadURLOutput(t, out.String())
 	runs := runner.runCalls()
 	for _, call := range runs {
 		if call.name == "k3d" && len(call.args) > 1 && call.args[0] == "cluster" && call.args[1] == "create" {
@@ -1021,6 +1024,7 @@ func TestInstallerK3sPreinstalledFlowAndKubeconfigResolution(t *testing.T) {
 				!strings.Contains(out.String(), "Bootstrap token: mbadmin_") {
 				t.Fatalf("output missing service summary: %s", out.String())
 			}
+			requireWorkloadURLOutput(t, out.String())
 		})
 	}
 }
@@ -1283,6 +1287,7 @@ func TestInstallerK3dDefaultAutoSelectsFreeLoopbackPort(t *testing.T) {
 	if !strings.Contains(out.String(), "http://localhost:19443") {
 		t.Fatalf("output missing auto-selected URL: %s", out.String())
 	}
+	requireWorkloadURLOutput(t, out.String())
 }
 
 func TestInstallerK3dBindAddressNormalizationAndMapping(t *testing.T) {
@@ -1755,5 +1760,16 @@ func TestInstallerResolveCredentialsFailClosed(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+var installWorkloadURLOutputRE = regexp.MustCompile(`(?i)workload[^\n]*\bhttps?://\S+`)
+
+// requireWorkloadURLOutput enforces the contract that `mb init` prints both the
+// admin URL and a workload URL.
+func requireWorkloadURLOutput(t *testing.T, out string) {
+	t.Helper()
+	if !installWorkloadURLOutputRE.MatchString(out) {
+		t.Fatalf("install summary does not output a workload URL: %s", out)
 	}
 }

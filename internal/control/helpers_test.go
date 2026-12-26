@@ -134,6 +134,27 @@ func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return base.RoundTrip(clone)
 }
 
+// adminHostTestHost is the default admin host (contract: gateway.admin_host
+// unset resolves to localhost) used by management-plane test clients.
+const adminHostTestHost = "localhost"
+
+type adminHostTransport struct {
+	base http.RoundTripper
+}
+
+func (t adminHostTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Host = adminHostTestHost
+	if clone.Header.Get("Origin") == "" {
+		clone.Header.Set("Origin", "http://"+adminHostTestHost)
+	}
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(clone)
+}
+
 func newAPIHTTPClient() *http.Client {
 	return &http.Client{Timeout: 20 * time.Second}
 }
@@ -156,6 +177,11 @@ func (t bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func newClients(baseURL, token string, httpClient *http.Client) *apiClients {
 	if httpClient == nil {
 		httpClient = newAPIHTTPClient()
+	}
+	httpClient = &http.Client{
+		Timeout:   httpClient.Timeout,
+		Jar:       httpClient.Jar,
+		Transport: adminHostTransport{base: httpClient.Transport},
 	}
 	if token != "" {
 		httpClient = &http.Client{
@@ -191,7 +217,7 @@ func (e *testEnv) setupAdmin() {
 	cookieHTTP := &http.Client{
 		Jar:       jar,
 		Timeout:   20 * time.Second,
-		Transport: originTransport{base: http.DefaultTransport, origin: e.baseURL},
+		Transport: adminHostTransport{base: originTransport{base: http.DefaultTransport, origin: e.baseURL}},
 	}
 	e.cookies = newClients(e.baseURL, "", cookieHTTP)
 
