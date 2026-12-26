@@ -300,6 +300,10 @@ func (s *Store) migrate(ctx context.Context) error {
 			token INTEGER NOT NULL,
 			PRIMARY KEY (namespace, name)
 		)`,
+		`CREATE TABLE IF NOT EXISTS s3_purge_debts (
+			bucket TEXT PRIMARY KEY,
+			created_at INTEGER NOT NULL
+		)`,
 	}
 	for _, statement := range statements {
 		if _, err := s.db.ExecContext(ctx, statement); err != nil {

@@ -495,12 +495,58 @@ func (s *Server) cleanupRemovedDataResources(ctx context.Context, oldSpec, newSp
 			if _, exists := newSpec.Buckets[bucket]; exists {
 				continue
 			}
+			debtCtx, cancelDebt := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+			recordErr := s.store.RecordS3PurgeDebt(debtCtx, bucket)
+			cancelDebt()
+			if recordErr != nil {
+				errs = append(errs, fmt.Errorf("record s3 purge debt for bucket %q: %w", bucket, recordErr))
+				continue
+			}
 			purgeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
 			purgeErr := s.s3Service.PurgeBucket(purgeCtx, bucket)
 			cancel()
 			if purgeErr != nil {
 				errs = append(errs, fmt.Errorf("purge s3 bucket %q: %w", bucket, purgeErr))
+				continue
 			}
+			clearCtx, cancelClear := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+			clearErr := s.store.DeleteS3PurgeDebt(clearCtx, bucket)
+			cancelClear()
+			if clearErr != nil {
+				errs = append(errs, fmt.Errorf("clear s3 purge debt for bucket %q: %w", bucket, clearErr))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Server) retryS3PurgeDebts(ctx context.Context) error {
+	if s.store == nil || s.s3Service == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	listCtx, cancelList := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+	debts, err := s.store.ListS3PurgeDebts(listCtx)
+	cancelList()
+	if err != nil {
+		return fmt.Errorf("list s3 purge debts: %w", err)
+	}
+	var errs []error
+	for _, bucket := range debts {
+		purgeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+		purgeErr := s.s3Service.PurgeBucket(purgeCtx, bucket)
+		cancel()
+		if purgeErr != nil {
+			errs = append(errs, fmt.Errorf("s3 bucket %q purge failure is unresolved: %w", bucket, purgeErr))
+			continue
+		}
+		clearCtx, cancelClear := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+		clearErr := s.store.DeleteS3PurgeDebt(clearCtx, bucket)
+		cancelClear()
+		if clearErr != nil {
+			errs = append(errs, fmt.Errorf("clear s3 purge debt for bucket %q: %w", bucket, clearErr))
 		}
 	}
 	return errors.Join(errs...)
@@ -573,6 +619,9 @@ func (s *Server) applyConfigPush(ctx context.Context, msg *motherbasev1.PushConf
 		return connect.NewError(connect.CodeInternal, errors.New("control: configuration is not loaded"))
 	}
 	result.snap = snap
+	if retryErr := s.retryS3PurgeDebts(ctx); retryErr != nil {
+		return connect.NewError(connect.CodeInternal, fmt.Errorf("configuration push rejected: %w", retryErr))
+	}
 	diff := configspec.Diff(snap.spec, newSpec)
 	result.diff = diff
 	if sensitiveConfigChange(snap.spec, newSpec, diff.Changes) {
