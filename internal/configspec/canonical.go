@@ -174,6 +174,7 @@ func normalizeRoleMappings(mappings []RoleMapping) []RoleMapping {
 }
 
 func normalizeGateway(g *GatewaySpec) {
+	g.AdminHost = strings.ToLower(strings.TrimSpace(g.AdminHost))
 	if g.TLS.Mode == "" && !g.TLS.modeSet {
 		g.TLS.Mode = "off"
 	}

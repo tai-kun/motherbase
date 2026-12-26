@@ -76,6 +76,15 @@ func (s *Server) apiHandler() http.Handler {
 	mux.HandleFunc("/", s.handleUI)
 
 	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.isAdminHost(r.Host) {
+			if strings.HasPrefix(r.URL.Path, "/s3/") || strings.HasPrefix(rawPathForRouting(r), "/s3/") {
+				writeJSONError(w, http.StatusNotFound, "not found")
+				return
+			}
+		} else if isManagementPlanePath(r.URL.Path) {
+			writeJSONError(w, http.StatusNotFound, "not found")
+			return
+		}
 		if strings.HasPrefix(rawPathForRouting(r), "/s3/") {
 			s3HTTPHandler.ServeHTTP(w, r)
 			return
@@ -86,6 +95,19 @@ func (s *Server) apiHandler() http.Handler {
 		mux.ServeHTTP(w, r)
 	})
 	return s.withPrincipal(dispatch)
+}
+
+func isManagementPlanePath(path string) bool {
+	switch path {
+	case "/", "/index.html", "/favicon.ico":
+		return true
+	}
+	for _, prefix := range []string{"/assets/", "/motherbase.v1.", "/auth/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func rawPathForRouting(r *http.Request) string {

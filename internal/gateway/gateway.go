@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -80,6 +81,10 @@ type Options struct {
 	Logger         *slog.Logger
 	Now            func() time.Time
 	TrustedProxies func() []string
+	// AdminHost pins the management plane to this host. Empty disables host separation.
+	AdminHost string
+	// AdminHostFunc resolves the admin host dynamically; it takes precedence over AdminHost.
+	AdminHostFunc func() string
 }
 
 // Gateway is the HTTP edge handler. It is safe for concurrent use and supports
@@ -93,6 +98,8 @@ type Gateway struct {
 	logger         *slog.Logger
 	now            func() time.Time
 	trustedProxies func() []string
+	adminHost      string
+	adminHostFunc  func() string
 
 	security        atomic.Pointer[securityState]
 	limiter         *rateLimiter
@@ -123,6 +130,8 @@ func New(opts Options) (*Gateway, error) { //nolint:gocritic // public API accep
 		logger:          logger,
 		now:             now,
 		trustedProxies:  opts.TrustedProxies,
+		adminHost:       opts.AdminHost,
+		adminHostFunc:   opts.AdminHostFunc,
 		limiter:         newRateLimiter(),
 		preAuthLimiter:  newRateLimiter(),
 		authLimiter:     newRateLimiter(),
@@ -200,6 +209,18 @@ func (g *Gateway) serve(raw http.ResponseWriter, tracked *responseTracker, r *ht
 		return
 	}
 
+	if adminHost := g.configuredAdminHost(); adminHost != "" {
+		if hostValuesEqual(r.Host, adminHost) {
+			if isAdminForbiddenPath(r.URL.Path) {
+				writeJSONError(tracked, http.StatusNotFound, "not found")
+				return
+			}
+		} else if isManagementHostPath(r.URL.Path) {
+			writeJSONError(tracked, http.StatusNotFound, "not found")
+			return
+		}
+	}
+
 	preflight := isCORSPreflight(r)
 	now := g.now()
 	var p principal.Principal
@@ -275,6 +296,50 @@ func (g *Gateway) serve(raw http.ResponseWriter, tracked *responseTracker, r *ht
 		}
 	}
 	g.delegate(tracked, r)
+}
+
+func (g *Gateway) configuredAdminHost() string {
+	if g.adminHostFunc != nil {
+		return strings.ToLower(strings.TrimSpace(g.adminHostFunc()))
+	}
+	return strings.ToLower(strings.TrimSpace(g.adminHost))
+}
+
+func hostBareName(host string) string {
+	u := &url.URL{Host: strings.TrimSpace(host)}
+	return strings.ToLower(u.Hostname())
+}
+
+func hostValuesEqual(a, b string) bool {
+	a = strings.ToLower(strings.TrimSpace(a))
+	b = strings.ToLower(strings.TrimSpace(b))
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	return hostBareName(a) == hostBareName(b)
+}
+
+func isManagementHostPath(path string) bool {
+	switch path {
+	case "/", "/index.html", "/favicon.ico":
+		return true
+	}
+	for _, prefix := range []string{"/assets/", "/motherbase.v1.", "/auth/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isAdminForbiddenPath(path string) bool {
+	if strings.HasPrefix(path, "/s3/") || strings.HasPrefix(path, internalInvokePrefix) {
+		return true
+	}
+	return !isReservedPath(path)
 }
 
 func (g *Gateway) allowPreAuthRequest(w http.ResponseWriter, r *http.Request, state *securityState, class requestClass, now time.Time) bool {
