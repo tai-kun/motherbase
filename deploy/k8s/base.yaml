@@ -109,6 +109,21 @@ stringData:
 type: Opaque
 ---
 apiVersion: v1
+kind: Secret
+metadata:
+  labels:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-internal-tls
+  namespace: motherbase
+stringData:
+  ca.crt: <generated-at-install>
+  tls.crt: <generated-at-install>
+  tls.key: <generated-at-install>
+type: kubernetes.io/tls
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   labels:
@@ -156,6 +171,24 @@ spec:
     - ports:
         - port: 8080
           protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: motherbase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: isolate-runner
+              app.kubernetes.io/name: motherbase
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: motherbase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: workload
+              app.kubernetes.io/name: motherbase
+      ports:
+        - port: 8443
+          protocol: TCP
   podSelector:
     matchLabels:
       app.kubernetes.io/component: control
@@ -186,6 +219,8 @@ spec:
               kubernetes.io/metadata.name: kube-system
     - ports:
         - port: 8080
+          protocol: TCP
+        - port: 8443
           protocol: TCP
       to:
         - namespaceSelector:
@@ -261,6 +296,12 @@ spec:
               value: /host/proc
             - name: TMPDIR
               value: /tmp
+            - name: MOTHERBASE_INTERNAL_TLS_LISTEN
+              value: :8443
+            - name: MOTHERBASE_INTERNAL_TLS_CERT
+              value: /etc/motherbase/internal-tls/tls.crt
+            - name: MOTHERBASE_INTERNAL_TLS_KEY
+              value: /etc/motherbase/internal-tls/tls.key
             - name: MOTHERBASE_MASTER_KEY
               valueFrom:
                 secretKeyRef:
@@ -291,6 +332,9 @@ spec:
           ports:
             - containerPort: 8080
               name: http
+              protocol: TCP
+            - containerPort: 8443
+              name: https-internal
               protocol: TCP
           readinessProbe:
             failureThreshold: 6
@@ -325,6 +369,9 @@ spec:
             - mountPath: /host/proc
               name: host-proc
               readOnly: true
+            - mountPath: /etc/motherbase/internal-tls
+              name: internal-tls
+              readOnly: true
       securityContext:
         fsGroup: 1000
         runAsGroup: 1000
@@ -345,6 +392,14 @@ spec:
             path: /proc
             type: Directory
           name: host-proc
+        - name: internal-tls
+          secret:
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+            secretName: motherbase-internal-tls
 ---
 apiVersion: v1
 kind: Service
@@ -361,6 +416,10 @@ spec:
       port: 80
       protocol: TCP
       targetPort: 8080
+    - name: https
+      port: 443
+      protocol: TCP
+      targetPort: 8443
   selector:
     app.kubernetes.io/component: control
     app.kubernetes.io/name: motherbase
@@ -432,7 +491,9 @@ spec:
             - name: MOTHERBASE_PROBE_LISTEN
               value: :8083
             - name: MOTHERBASE_CONTROL_URL
-              value: http://motherbase-control
+              value: https://motherbase-control
+            - name: MOTHERBASE_CONTROL_CA_FILE
+              value: /etc/motherbase/internal-tls/ca.crt
             - name: MOTHERBASE_RUNTIME_DIR
               value: /var/lib/motherbase-runtime
             - name: MOTHERBASE_INTERNAL_SECRET
@@ -484,6 +545,9 @@ spec:
           volumeMounts:
             - mountPath: /var/lib/motherbase-runtime
               name: isolate-runtime
+            - mountPath: /etc/motherbase/internal-tls
+              name: internal-tls
+              readOnly: true
       securityContext:
         fsGroup: 1000
         runAsGroup: 1000
@@ -496,6 +560,12 @@ spec:
         - emptyDir:
             sizeLimit: 2Gi
           name: isolate-runtime
+        - name: internal-tls
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: motherbase-internal-tls
 ---
 apiVersion: v1
 kind: Service

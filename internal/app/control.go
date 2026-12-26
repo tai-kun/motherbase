@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -34,9 +36,10 @@ const (
 	defaultControlNamespace          = "motherbase"
 	defaultControlImage              = "motherbase:dev"
 	defaultControlPort               = 8080
-	defaultInClusterControlURL       = "http://motherbase-control"
+	defaultInClusterControlURL       = "https://motherbase-control"
 	defaultInClusterIsolateRunnerURL = "http://motherbase-isolate-runner:8082"
 	defaultLocalIsolateRunnerURL     = "http://127.0.0.1:8082"
+	defaultInternalTLSListen         = ":8443"
 	internalSecretFile               = "internal-secret"
 	bootstrapTokenFile               = "bootstrap-token"
 	secretSize                       = 32
@@ -57,6 +60,13 @@ type ControlOptions struct {
 	SecureCookies    bool
 	InternalSecret   string
 	BootstrapToken   string
+	// InternalTLSListen, InternalTLSCert, and InternalTLSKey configure the
+	// always-on internal-communication TLS listener. The listener starts only
+	// when both cert and key are provided (installer-managed Secret volume);
+	// local runs without them stay plaintext-only.
+	InternalTLSListen string
+	InternalTLSCert   string
+	InternalTLSKey    string
 
 	internalSecretFromFile bool
 	bootstrapTokenFromFile bool
@@ -98,6 +108,9 @@ func bindControlFlags(fs *flag.FlagSet, opts *ControlOptions, getenv func(string
 		return err
 	}
 	fs.BoolVar(&opts.SecureCookies, "secure-cookies", secureDefault, "mark cookies Secure (env MOTHERBASE_SECURE_COOKIES)")
+	fs.StringVar(&opts.InternalTLSListen, "internal-tls-listen", envOr(getenv, "MOTHERBASE_INTERNAL_TLS_LISTEN", ""), "internal TLS listen address (env MOTHERBASE_INTERNAL_TLS_LISTEN, default :8443 when TLS is configured)")
+	fs.StringVar(&opts.InternalTLSCert, "internal-tls-cert", envOr(getenv, "MOTHERBASE_INTERNAL_TLS_CERT", ""), "internal TLS certificate path (env MOTHERBASE_INTERNAL_TLS_CERT)")
+	fs.StringVar(&opts.InternalTLSKey, "internal-tls-key", envOr(getenv, "MOTHERBASE_INTERNAL_TLS_KEY", ""), "internal TLS key path (env MOTHERBASE_INTERNAL_TLS_KEY)")
 	return nil
 }
 
@@ -194,6 +207,18 @@ func finishControlOptions(opts *ControlOptions, getenv func(string) string) (Con
 		opts.bootstrapTokenFromFile = true
 	}
 
+	opts.InternalTLSCert = strings.TrimSpace(opts.InternalTLSCert)
+	opts.InternalTLSKey = strings.TrimSpace(opts.InternalTLSKey)
+	if (opts.InternalTLSCert == "") != (opts.InternalTLSKey == "") {
+		return ControlOptions{}, errors.New("internal TLS requires both certificate and key: set MOTHERBASE_INTERNAL_TLS_CERT and MOTHERBASE_INTERNAL_TLS_KEY")
+	}
+	if opts.InternalTLSCert != "" {
+		opts.InternalTLSListen = strings.TrimSpace(opts.InternalTLSListen)
+		if opts.InternalTLSListen == "" {
+			opts.InternalTLSListen = defaultInternalTLSListen
+		}
+	}
+
 	return *opts, nil
 }
 
@@ -247,6 +272,19 @@ func RunControl(ctx context.Context, opts ControlOptions) error {
 	}
 	logger.Info("control plane listening", "addr", opts.Listen, "control_url", opts.ControlURL, "public_url", opts.PublicURL, "tls_mode", tlsMode)
 
+	var internalTLS *internalTLSServer
+	if opts.InternalTLSCert != "" {
+		internalTLS, err = startInternalTLSListener(&opts, srv.Handler(), logger)
+		if err != nil {
+			closeCtx, cancelClose := context.WithTimeout(context.Background(), controlShutdownTimeout)
+			if closeErr := srv.Close(closeCtx); closeErr != nil {
+				logger.Warn("close control plane", "error", closeErr)
+			}
+			cancelClose()
+			return err
+		}
+	}
+
 	serveErr := gateway.Serve(ctx, gateway.ServerOptions{
 		Addr:          opts.Listen,
 		Handler:       srv.Handler(),
@@ -257,6 +295,12 @@ func RunControl(ctx context.Context, opts ControlOptions) error {
 
 	closeCtx, cancel := context.WithTimeout(context.Background(), controlShutdownTimeout)
 	defer cancel()
+	if internalTLS != nil {
+		if shutdownErr := internalTLS.shutdown(closeCtx); shutdownErr != nil {
+			logger.Warn("close internal TLS listener", "error", shutdownErr)
+			serveErr = errors.Join(serveErr, shutdownErr)
+		}
+	}
 	if closeErr := srv.Close(closeCtx); closeErr != nil {
 		logger.Warn("close control plane", "error", closeErr)
 		if serveErr == nil {
@@ -264,6 +308,50 @@ func RunControl(ctx context.Context, opts ControlOptions) error {
 		}
 	}
 	return serveErr
+}
+
+// internalTLSServer runs the always-on internal-communication HTTPS listener
+// that presents the installer-managed server certificate.
+type internalTLSServer struct {
+	server   *http.Server
+	serveErr <-chan error
+}
+
+func startInternalTLSListener(opts *ControlOptions, handler http.Handler, logger *slog.Logger) (*internalTLSServer, error) {
+	certificate, err := tls.LoadX509KeyPair(opts.InternalTLSCert, opts.InternalTLSKey)
+	if err != nil {
+		return nil, fmt.Errorf("control: load internal TLS key pair: %w", err)
+	}
+	listener, err := net.Listen("tcp", opts.InternalTLSListen)
+	if err != nil {
+		return nil, fmt.Errorf("control: internal TLS listen on %s: %w", opts.InternalTLSListen, err)
+	}
+	tlsConfig := &tls.Config{
+		Certificates: []tls.Certificate{certificate},
+		MinVersion:   tls.VersionTLS12,
+	}
+	server := &http.Server{
+		Addr:              opts.InternalTLSListen,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       120 * time.Second,
+		MaxHeaderBytes:    32 << 10,
+		IdleTimeout:       120 * time.Second,
+	}
+	serveErrCh := make(chan error, 1)
+	go func() {
+		serveErrCh <- server.Serve(tls.NewListener(listener, tlsConfig))
+	}()
+	logger.Info("control internal TLS listener", "addr", opts.InternalTLSListen)
+	return &internalTLSServer{server: server, serveErr: serveErrCh}, nil
+}
+
+func (t *internalTLSServer) shutdown(ctx context.Context) error {
+	shutdownErr := t.server.Shutdown(ctx)
+	if shutdownErr != nil {
+		_ = t.server.Close()
+	}
+	return errors.Join(shutdownErr, ignoreServerClosed(<-t.serveErr))
 }
 
 func controlTLSConfigured(dataDir string) bool {

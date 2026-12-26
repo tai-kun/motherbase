@@ -754,7 +754,16 @@ func (i *Installer) resolveCredentials(ctx context.Context, kubeconfig, namespac
 		return credentials{}, fmt.Errorf("get existing secret motherbase-secrets in namespace %q: %w", namespace, err)
 	}
 	if trimmed := bytes.TrimSpace(secretOutput); len(trimmed) == 0 {
-		return generateCredentials()
+		creds, generateErr := generateCredentials()
+		if generateErr != nil {
+			return credentials{}, generateErr
+		}
+		tlsCreds, tlsErr := i.resolveInternalTLS(ctx, kubeconfig, namespace)
+		if tlsErr != nil {
+			return credentials{}, tlsErr
+		}
+		creds.InternalTLS = tlsCreds.InternalTLS
+		return creds, nil
 	}
 	var secretDoc kubernetesDocument
 	if err := json.Unmarshal(secretOutput, &secretDoc); err != nil {
@@ -786,7 +795,62 @@ func (i *Installer) resolveCredentials(ctx context.Context, kubeconfig, namespac
 		}
 		*entry.target = string(decoded)
 	}
+	tlsCreds, err := i.resolveInternalTLS(ctx, kubeconfig, namespace)
+	if err != nil {
+		return credentials{}, err
+	}
+	creds.InternalTLS = tlsCreds.InternalTLS
 	return creds, nil
+}
+
+// resolveInternalTLS reuses the installer-managed motherbase-internal-tls
+// Secret when it exists, or generates a fresh CA and server certificate. The
+// bundle is long-lived (10 years) and distributed to internal clients via the
+// same Secret.
+func (i *Installer) resolveInternalTLS(ctx context.Context, kubeconfig, namespace string) (credentials, error) {
+	secretOutput, err := i.Runner.Output(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", namespace, "get", "secret", internalTLSSecretName, "--ignore-not-found", "-o", "json")
+	if err != nil {
+		return credentials{}, fmt.Errorf("get existing secret %s in namespace %q: %w", internalTLSSecretName, namespace, err)
+	}
+	if trimmed := bytes.TrimSpace(secretOutput); len(trimmed) > 0 {
+		var secretDoc kubernetesDocument
+		if unmarshalErr := json.Unmarshal(trimmed, &secretDoc); unmarshalErr != nil {
+			return credentials{}, fmt.Errorf("parse existing secret %s JSON: %w", internalTLSSecretName, unmarshalErr)
+		}
+		if manager := secretDoc.Metadata.Labels["app.kubernetes.io/managed-by"]; manager != "motherbase" {
+			return credentials{}, fmt.Errorf("existing Secret %s in namespace %q is not managed by MotherBase (app.kubernetes.io/managed-by=%q); refusing to reuse or overwrite it", internalTLSSecretName, namespace, manager)
+		}
+		bundle := make(map[string]string, 3)
+		complete := true
+		for _, key := range []string{"tls.crt", "tls.key", "ca.crt"} {
+			encoded, ok := secretDoc.Data[key]
+			if !ok || encoded == "" {
+				complete = false
+				break
+			}
+			decoded, decodeErr := base64.StdEncoding.DecodeString(encoded)
+			if decodeErr != nil || len(decoded) == 0 {
+				return credentials{}, fmt.Errorf("existing Secret %s has invalid base64 for key %q: %w", internalTLSSecretName, key, decodeErr)
+			}
+			bundle[key] = string(decoded)
+		}
+		if complete {
+			return credentials{InternalTLS: &internalTLSBundle{
+				ServerCertPEM: bundle["tls.crt"],
+				ServerKeyPEM:  bundle["tls.key"],
+				CAPEM:         bundle["ca.crt"],
+			}}, nil
+		}
+	}
+	caPEM, serverPEM, serverKeyPEM, err := generateInternalTLSBundle(namespace)
+	if err != nil {
+		return credentials{}, err
+	}
+	return credentials{InternalTLS: &internalTLSBundle{
+		ServerCertPEM: string(serverPEM),
+		ServerKeyPEM:  string(serverKeyPEM),
+		CAPEM:         string(caPEM),
+	}}, nil
 }
 
 func (i *Installer) applyManifests(ctx context.Context, kubeconfig string, opts *Options, creds credentials) error {
