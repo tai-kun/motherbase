@@ -33,9 +33,9 @@ MotherBase は M1 のコア実装途中であり、リリース品質ではあ�
 - Go サーバーは Linux 専用です。macOS や Windows ではビルドできません。
 - Web UI は `docs/tech_stack.md` が指定するスタックと完全には一致しておらず、技術選定の逸脱は未解消です（`docs/tech_stack.md` は承認待ちのため未変更です）。
 - `mise run dev` は Web UI の Vite 開発サーバーのみを起動します。バックエンドを同時に起動する統合開発タスクはありません。
-- TLS: `gateway.tls.mode` と ACME 設定（`gateway.tls.email` / `domains` / `storage_dir`）は制御プレーン起動時に固定され、変更は push 時に拒否されます（再起動・再配備が必要）。`custom` モード内での証明書・鍵ファイルのパス変更と内容の更新だけがライブ反映・再読込されます。自動 ACME の配備導線は M1 では限定的です。
+- TLS: `gateway.tls.mode` と ACME 設定（`gateway.tls.email` / `domains` / `storage_dir`）は制御プレーン起動時に固定され、変更は push 時に拒否されます（再起動・再配備が必要）。`custom` モード内での証明書・鍵ファイルのパス変更と内容の更新だけがライブ反映・再読込されます。ACME の 443 公開・HTTP-01 チャレンジ経路・永続ストレージは `mb init` が生成するマニフェストで配線されます（詳細は「ACME (TLS) 配備」を参照）。
 - 管理プレーンとワークロードは Host で分離されます。管理 API・認証エンドポイント・管理 UI・トークン管理は管理 Host でのみ提供され、ワークロード HTTP・S3 HTTP（`/s3/`）・内部 invoke は管理 Host 以外の Host でのみ提供されます（管理 Host ではこれらが 404、非管理 Host では管理ルートが 404 になります）。管理 Host は `gateway.admin_host`（明示設定時、ACME `domains` などの配信ドメインと重複不可）を優先し、未設定なら環境変数 `MOTHERBASE_PUBLIC_URL` のホスト部分、それも未設定なら `localhost` です。セッション・OIDC flow Cookie に `Domain` 属性は付けず、CSRF の Origin 検証はリクエスト Host ではなく管理 Host と比較します。
-- k3s: `mb init --runtime k3s` は既存クラスタへのマニフェスト適用のみで、自動インストール（`--install-k3s`）は無効化されています。`MOTHERBASE_PUBLIC_URL` は既定で `http://localhost` になり、公開 URL や TLS/ACME/443 の配線は別途設定が必要です（k3d は自動ポート選択に対応）。
+- k3s: `mb init --runtime k3s` は既存クラスタへのマニフェスト適用のみで、自動インストール（`--install-k3s`）は無効化されています。`MOTHERBASE_PUBLIC_URL` は既定で `http://localhost` のままなので、リモート公開時は Deployment の環境変数を実環境の URL に上書きしてください（k3d は自動ポート選択に対応）。443 の公開・ACME チャレンジ経路はマニフェストに含まれます。
 - `mise run e2e:k3d` は一時 k3d クラスタ上で、インストール、healthz/readyz、Web UI、Pod 分離・NetworkPolicy、CLI 認証、JS isolate（`workerd`）と JS Pod のデプロイ・Gateway 応答、シークレット/SQLite/KV リース/S3/ログ、世代 2 push と世代 1 ロールバックまでを検証します。実 k3s・TLS/ACME・マルチノードは対象外です。
 - `mise run e2e:render` は実 control / isolate-runner / workerd / 偽 OIDC サーバーを使い、`tests/browser/` の Playwright Test で全 Web UI 画面の描画・レイアウト・計算済みスタイル・操作・エラー表示を検証します。スクリーンショットのベースライン比較は Chromium プロジェクトのみで行い、Firefox / WebKit は DOM・レイアウト・計算済みスタイルを検証します。
 - S3 互換ストレージの既定クォータは合計 2 GiB・バケットあたり 2 GiB です。KV は名前空間あたり既定 64 MiB・10,000 エントリ上限で、インメモリのため control 再起動で内容は消失します（リースの fencing token は永続化されます）。成果物と暗号化シークレットは control のデータ PVC に永続化され、再起動後も保持されます（バックアップ/リストアは未実装です）。
@@ -147,6 +147,27 @@ mise run mb -- token create <name> --role operator
 - HTTPS 終端をリバースプロキシで行う場合などは、control の環境変数 `MOTHERBASE_PUBLIC_URL` と `MOTHERBASE_SECURE_COOKIES=true`（または `--secure-cookies`）を設定すると、セッション Cookie が `__Host-mb_session`、OIDC フロー Cookie が `__Host-mb_oidc_flow`（`Secure` 付き）になります。
 - TLS モードと ACME 実行設定は制御プレーン起動時に固定されます。`gateway.tls.mode`（`off` / `custom` / `acme`）や `gateway.tls.email` / `domains` / `storage_dir` を変更するには再起動・再配備が必要で、push では拒否されます。同じ `custom` モード内での証明書・鍵ファイルのパス変更・内容更新はライブ反映・再読込されます。
 - `mise run mb` は実行前に `build:go` を実行します。設定の正規形式は `motherbase.yaml` です。`mb schema` はサーバーを必要とせず JSON Schema を出力し、エディター補完や検証に利用できます。未対応フィールドは `deprecated` / 説明付きで出力されます。シークレットの値は暗号化して保存され、`mb pull` は値を返しません。
+
+### ACME (TLS) 配備
+
+`mb init` は ACME を有効化できるよう、HTTP と TLS の両方を同じ gateway リスナー（control の `:8080`）で処理する配線を生成します。TLS モードと ACME 設定は従来どおり `motherbase.yaml` の `gateway.tls` で指定し、push 後の control 再起動（Deployment の再起動）で反映します。
+
+1. `gateway.tls` を設定して push します（`mode: acme` では `email` と `domains` が必須です。未設定の設定は検証で拒否され、起動時も明示エラーで失敗し `off` にはフォールバックしません）。
+   ```yaml
+   gateway:
+     tls:
+       mode: acme
+       email: ops@example.com
+       domains: [app.example.com]
+       # 省略時は <MOTHERBASE_DATA_DIR>/acme（= /var/lib/motherbase/acme）に保存されます
+       storage_dir: /var/lib/motherbase/acme
+   ```
+2. `gateway.tls.storage_dir` は永続ボリューム `motherbase-data`（`/var/lib/motherbase` にマウント）内の専用パスに配置します。省略時は `/var/lib/motherbase/acme` です。ルートファイルシステムは読み取り専用のため、指定する場合は `/var/lib/motherbase/` 配下を指定してください。証明書・アカウント鍵は control の再起動後も保持されます。
+3. 443 公開と HTTP-01 チャレンジ経路:
+   - k3d: `mb init` は k3d の `--host-port`（既定は空きポート自動選択）に加え、ホストの 443 番を load balancer の 80 番（control Service の 80 → gateway `:8080`）へマッピングします。これにより `https://<host>:443/` の TLS 終端と `http://<host>:80/.well-known/acme-challenge/` の HTTP-01 応答が同じ gateway/certmagic に到達します。ホスト 443 が使用中の場合は解放するか、別ホスト/環境を使用してください。既存の k3d クラスタにはポートマッピングが自動追加されないため、必要なら `mb init` で作り直してください。
+   - k3s: `motherbase-control` Service は 80 → 8080（HTTP）と 443 → 8080（HTTPS/ACME TLS）を公開し、内部通信用の TLS リスナーは 8443 番で公開します（クラスタ内の control URL は `https://motherbase-control:8443`）。Ingress `motherbase` には `/.well-known/acme-challenge/` のパスを control Service 80 番へルーティングするルールを含めています。
+   - gateway は HTTP リクエストと TLS ClientHello（HTTP-01 / TLS-ALPN-01 を含む）を判別して処理し、certmagic の HTTP-01 ハンドラーで `/.well-known/acme-challenge/` に応答します。HTTP の readiness / liveness probe も従来どおり `:8080` のまま動作します。
+4. 再起動後、`https://<domain>/` へ接続して証明書が提示されることを確認します。ACME の実発行には公開 DNS と外部 ACME サーバーへの到達（control から外向き 443/TCP）が必要です。
 
 ### 開発サーバー
 

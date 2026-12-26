@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -82,6 +83,7 @@ func Serve(ctx context.Context, opts ServerOptions) error { //nolint:gocritic //
 	}
 
 	var tlsConfig *tls.Config
+	var acmeRuntime *acmeRuntime
 	var cleanup func()
 	switch mode {
 	case "custom":
@@ -104,11 +106,7 @@ func Serve(ctx context.Context, opts ServerOptions) error { //nolint:gocritic //
 		if runtimeErr != nil {
 			return runtimeErr
 		}
-		if manageErr := runtime.magic.ManageSync(ctx, opts.TLS.Domains); manageErr != nil {
-			runtime.cache.Stop()
-			return fmt.Errorf("gateway: acme certificate management: %w", manageErr)
-		}
-		tlsConfig = runtime.tlsConfig
+		acmeRuntime = runtime
 		cleanup = runtime.cache.Stop
 	}
 	if cleanup != nil {
@@ -119,8 +117,23 @@ func Serve(ctx context.Context, opts ServerOptions) error { //nolint:gocritic //
 	if err != nil {
 		return fmt.Errorf("gateway: listen: %w", err)
 	}
+	if acmeRuntime != nil {
+		if port := resolvedPort(listener, opts.Addr); port > 0 {
+			acmeRuntime.configureChallengePorts(port)
+		}
+		if manageErr := acmeRuntime.magic.ManageSync(ctx, opts.TLS.Domains); manageErr != nil {
+			_ = listener.Close()
+			return fmt.Errorf("gateway: acme certificate management: %w", manageErr)
+		}
+		tlsConfig = acmeRuntime.tlsConfig
+		handler = acmeRuntime.HTTPChallengeHandler(handler)
+	}
 	if tlsConfig != nil {
-		listener = tls.NewListener(listener, tlsConfig)
+		if acmeRuntime != nil {
+			listener = newHTTPOrTLSListener(listener, tlsConfig)
+		} else {
+			listener = tls.NewListener(listener, tlsConfig)
+		}
 	}
 
 	maxHeaderBytes := opts.MaxHeaderBytes
@@ -263,6 +276,46 @@ type acmeRuntime struct {
 	magic     *certmagic.Config
 	cache     *certmagic.Cache
 	tlsConfig *tls.Config
+	issuer    *certmagic.ACMEIssuer
+}
+
+func (r *acmeRuntime) configureChallengePorts(port int) {
+	if r == nil || r.issuer == nil || port <= 0 || port > 65535 {
+		return
+	}
+	r.issuer.AltHTTPPort = port
+	r.issuer.AltTLSALPNPort = port
+}
+
+func (r *acmeRuntime) HTTPChallengeHandler(next http.Handler) http.Handler {
+	if r == nil || r.issuer == nil {
+		return next
+	}
+	return r.issuer.HTTPChallengeHandler(next)
+}
+
+func resolvedPort(listener net.Listener, addr string) int {
+	if listener != nil {
+		if tcpAddr, ok := listener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+			return tcpAddr.Port
+		}
+		if listenerAddr := listener.Addr(); listenerAddr != nil {
+			if _, portText, err := net.SplitHostPort(listenerAddr.String()); err == nil {
+				if port, conversionErr := strconv.Atoi(portText); conversionErr == nil && port > 0 {
+					return port
+				}
+			}
+		}
+	}
+	_, portText, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 0
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port <= 0 {
+		return 0
+	}
+	return port
 }
 
 func newACMERuntime(cfg *TLSConfig, logger *slog.Logger) (*acmeRuntime, error) {
@@ -304,6 +357,7 @@ func newACMERuntime(cfg *TLSConfig, logger *slog.Logger) (*acmeRuntime, error) {
 		magic:     magic,
 		cache:     cache,
 		tlsConfig: tlsConfig,
+		issuer:    issuer,
 	}, nil
 }
 

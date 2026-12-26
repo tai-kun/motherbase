@@ -50,6 +50,10 @@ const (
 	internalTLSServicePort = 443
 	controlCAFileEnv       = "MOTHERBASE_CONTROL_CA_FILE"
 	internalControlURL     = "https://motherbase-control"
+	k3sInternalControlURL  = "https://motherbase-control:8443"
+	acmeChallengePath      = "/.well-known/acme-challenge/"
+	controlHealthPort      = 8080
+	controlHTTPSPort       = 443
 )
 
 func placeholderCredentials() credentials {
@@ -526,6 +530,15 @@ func workloadURL(opts *Options) string {
 	}
 }
 
+func ingressBackend() map[string]any {
+	return map[string]any{
+		"service": map[string]any{
+			"name": "motherbase-control",
+			"port": map[string]any{"number": 80},
+		},
+	}
+}
+
 func ingressDoc(opts *Options) map[string]any {
 	rule := func(host string) map[string]any {
 		return map[string]any{
@@ -535,12 +548,12 @@ func ingressDoc(opts *Options) map[string]any {
 					{
 						"path":     "/",
 						"pathType": "Prefix",
-						"backend": map[string]any{
-							"service": map[string]any{
-								"name": "motherbase-control",
-								"port": map[string]any{"number": 80},
-							},
-						},
+						"backend":  ingressBackend(),
+					},
+					{
+						"path":     acmeChallengePath,
+						"pathType": "Prefix",
+						"backend":  ingressBackend(),
 					},
 				},
 			},
@@ -565,7 +578,7 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 		"image":           opts.Image,
 		"imagePullPolicy": "IfNotPresent",
 		"command":         []string{"/usr/local/bin/motherbase", "control"},
-		"env": []map[string]any{
+		"env": append([]map[string]any{
 			envValue("MOTHERBASE_DATA_DIR", "/var/lib/motherbase"),
 			envValue("MOTHERBASE_LISTEN", ":8080"),
 			envValue("MOTHERBASE_NAMESPACE", opts.Namespace),
@@ -579,7 +592,7 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 			envSecret("MOTHERBASE_MASTER_KEY", "master-key"),
 			envSecret("MOTHERBASE_INTERNAL_SECRET", "internal-secret"),
 			envSecret("MOTHERBASE_BOOTSTRAP_TOKEN", "bootstrap-token"),
-		},
+		}, controlRuntimeEnv(opts)...),
 		"ports": []map[string]any{
 			{"name": "http", "containerPort": 8080, "protocol": "TCP"},
 			{"name": "https-internal", "containerPort": internalTLSListenPort, "protocol": "TCP"},
@@ -633,6 +646,22 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 	return deploymentDoc(opts, "motherbase-control", "control", "Recreate", podSpec)
 }
 
+func controlRuntimeEnv(opts *Options) []map[string]any {
+	if opts.Runtime != "k3s" {
+		return nil
+	}
+	return []map[string]any{
+		envValue("MOTHERBASE_CONTROL_URL", k3sInternalControlURL),
+	}
+}
+
+func isolateRuntimeControlURL(opts *Options) string {
+	if opts.Runtime == "k3s" {
+		return k3sInternalControlURL
+	}
+	return internalControlURL
+}
+
 func isolateDeploymentDoc(opts *Options) map[string]any {
 	container := map[string]any{
 		"name":            "isolate-runner",
@@ -643,7 +672,7 @@ func isolateDeploymentDoc(opts *Options) map[string]any {
 			envValue("MOTHERBASE_DATA_DIR", "/var/lib/motherbase-runtime"),
 			envValue("MOTHERBASE_LISTEN", ":8082"),
 			envValue("MOTHERBASE_PROBE_LISTEN", ":8083"),
-			envValue("MOTHERBASE_CONTROL_URL", internalControlURL),
+			envValue("MOTHERBASE_CONTROL_URL", isolateRuntimeControlURL(opts)),
 			envValue(controlCAFileEnv, internalTLSMountPath+"/ca.crt"),
 			envValue("MOTHERBASE_RUNTIME_DIR", "/var/lib/motherbase-runtime"),
 			envSecret("MOTHERBASE_INTERNAL_SECRET", "internal-secret"),
@@ -710,6 +739,37 @@ func serviceDoc(opts *Options, name, component, serviceType string, port, target
 
 func controlServiceDoc(opts *Options) map[string]any {
 	labels := componentLabels("control")
+	ports := []map[string]any{
+		{
+			"name":       "http",
+			"port":       80,
+			"targetPort": controlHealthPort,
+			"protocol":   "TCP",
+		},
+	}
+	if opts.Runtime == "k3s" {
+		ports = append(ports,
+			map[string]any{
+				"name":       "https",
+				"port":       controlHTTPSPort,
+				"targetPort": controlHealthPort,
+				"protocol":   "TCP",
+			},
+			map[string]any{
+				"name":       "internal-tls",
+				"port":       internalTLSListenPort,
+				"targetPort": internalTLSListenPort,
+				"protocol":   "TCP",
+			},
+		)
+	} else {
+		ports = append(ports, map[string]any{
+			"name":       "https",
+			"port":       internalTLSServicePort,
+			"targetPort": internalTLSListenPort,
+			"protocol":   "TCP",
+		})
+	}
 	return map[string]any{
 		"apiVersion": "v1",
 		"kind":       "Service",
@@ -720,20 +780,7 @@ func controlServiceDoc(opts *Options) map[string]any {
 				"app.kubernetes.io/name":      "motherbase",
 				"app.kubernetes.io/component": "control",
 			},
-			"ports": []map[string]any{
-				{
-					"name":       "http",
-					"port":       80,
-					"targetPort": 8080,
-					"protocol":   "TCP",
-				},
-				{
-					"name":       "https",
-					"port":       internalTLSServicePort,
-					"targetPort": internalTLSListenPort,
-					"protocol":   "TCP",
-				},
-			},
+			"ports": ports,
 		},
 	}
 }

@@ -24,6 +24,7 @@ const (
 	ownershipLabel     = "motherbase.io/owned"
 	ownershipValue     = "true"
 	pinnedK3SVersion   = "v1.35.5+k3s1"
+	acmeHostPort       = 443
 )
 
 // Options configures a single-node MotherBase installation.
@@ -397,11 +398,16 @@ func (i *Installer) runK3d(ctx context.Context, opts *Options) error {
 			"cluster", "create", opts.ClusterName,
 			"--wait", "--timeout", "180s",
 			"-p", fmt.Sprintf("%s:%d:80@loadbalancer", portMappingHost(opts.BindAddress), opts.HostPort),
+		}
+		if opts.HostPort != acmeHostPort {
+			createArgs = append(createArgs, "-p", fmt.Sprintf("%s:%d:80@loadbalancer", portMappingHost(opts.BindAddress), acmeHostPort))
+		}
+		createArgs = append(createArgs,
 			"--k3s-arg", "--disable=traefik@server:0",
-			"--runtime-label", ownershipLabel + "=" + ownershipValue + "@all",
+			"--runtime-label", ownershipLabel+"="+ownershipValue+"@all",
 			"--kubeconfig-update-default=false",
 			"--kubeconfig-switch-context=false",
-		}
+		)
 		if err := i.Runner.Run(ctx, nil, i.Out, i.Err, "k3d", createArgs...); err != nil {
 			return fmt.Errorf("create k3d cluster %q: %w", opts.ClusterName, err)
 		}
@@ -566,6 +572,9 @@ func selectLoadBalancerPort(loadBalancer *k3dNode, opts *Options) (int, error) {
 	for _, entry := range matching {
 		seen[entry.port] = struct{}{}
 	}
+	if len(seen) > 1 {
+		delete(seen, acmeHostPort)
+	}
 	if len(seen) != 1 {
 		return 0, fmt.Errorf("load balancer 80/tcp has ambiguous host port mappings on %s; specify --host-port explicitly", requestedHost)
 	}
@@ -625,7 +634,7 @@ func (i *Installer) installIntoK3d(ctx context.Context, opts *Options) error {
 	}
 	url := publicURL(opts)
 	workload := workloadURL(opts)
-	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nURL: %s\nAdmin URL: %s\nWorkload URL: %s\nConfigure CLI: export MOTHERBASE_API_URL=%s\nBootstrap token: %s (shown once; store it securely)\n", url, url, workload, url, creds.BootstrapToken); err != nil {
+	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nURL: %s\nAdmin URL: %s\nWorkload URL: %s\nACME/TLS: host port 443 is published to the gateway (configure gateway.tls.mode=acme, then restart control)\nConfigure CLI: export MOTHERBASE_API_URL=%s\nBootstrap token: %s (shown once; store it securely)\n", url, url, workload, url, creds.BootstrapToken); err != nil {
 		return fmt.Errorf("write install summary: %w", err)
 	}
 	return nil
@@ -677,7 +686,7 @@ func (i *Installer) runK3s(ctx context.Context, opts *Options) error {
 	if err := i.waitRollouts(ctx, kubeconfigPath, opts.Namespace); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nAccess: Service motherbase-control (LoadBalancer) in namespace %s, port 80 (k3s publishes on host port 80/443; --host-port is k3d-only)\nAdmin URL: %s\nWorkload URL: %s\nBootstrap token: %s (shown once; store it securely)\n", opts.Namespace, publicURL(opts), workloadURL(opts), creds.BootstrapToken); err != nil {
+	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nAccess: Service motherbase-control (LoadBalancer) in namespace %s, port 80 and port 443 (HTTPS/ACME; internal TLS on 8443; --host-port is k3d-only)\nAdmin URL: %s\nWorkload URL: %s\nBootstrap token: %s (shown once; store it securely)\n", opts.Namespace, publicURL(opts), workloadURL(opts), creds.BootstrapToken); err != nil {
 		return fmt.Errorf("write install summary: %w", err)
 	}
 	return nil
