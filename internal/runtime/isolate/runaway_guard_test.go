@@ -41,7 +41,7 @@ type recordingLogHandler struct {
 
 func (h *recordingLogHandler) Enabled(_ context.Context, _ slog.Level) bool { return true }
 
-func (h *recordingLogHandler) Handle(_ context.Context, r slog.Record) error {
+func (h *recordingLogHandler) Handle(_ context.Context, r slog.Record) error { //nolint:gocritic // slog.Handler interface requires slog.Record by value
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.buf.WriteString(r.Level.String())
