@@ -81,6 +81,7 @@ func renderManifests(opts *Options, creds credentials) ([]byte, error) {
 		isolateNetworkPolicyDoc(opts),
 		controlDeploymentDoc(opts),
 		controlServiceDoc(opts),
+		ingressDoc(opts),
 		isolateDeploymentDoc(opts),
 		isolateServiceDoc(opts),
 	}
@@ -359,6 +360,54 @@ func publicURL(opts *Options) string {
 
 func controlPublicURL(opts *Options) string {
 	return publicURL(opts)
+}
+
+func workloadURL(opts *Options) string {
+	if opts.Runtime != "k3d" {
+		return "http://mb.localhost"
+	}
+	switch opts.BindAddress {
+	case "", "127.0.0.1", "::1", "0.0.0.0", "::", "localhost":
+		if opts.HostPort == 0 {
+			return "http://mb.localhost:<host-port>"
+		}
+		return fmt.Sprintf("http://mb.localhost:%d", opts.HostPort)
+	default:
+		return publicURL(opts)
+	}
+}
+
+func ingressDoc(opts *Options) map[string]any {
+	rule := func(host string) map[string]any {
+		return map[string]any{
+			"host": host,
+			"http": map[string]any{
+				"paths": []map[string]any{
+					{
+						"path":     "/",
+						"pathType": "Prefix",
+						"backend": map[string]any{
+							"service": map[string]any{
+								"name": "motherbase-control",
+								"port": map[string]any{"number": 80},
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+	return map[string]any{
+		"apiVersion": "networking.k8s.io/v1",
+		"kind":       "Ingress",
+		"metadata":   metadata("motherbase", opts.Namespace, baseLabels()),
+		"spec": map[string]any{
+			"rules": []map[string]any{
+				rule("localhost"),
+				rule("mb.localhost"),
+			},
+		},
+	}
 }
 
 func controlDeploymentDoc(opts *Options) map[string]any {

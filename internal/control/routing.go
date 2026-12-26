@@ -148,8 +148,11 @@ func (p *routeProvider) workloadRoute(snap *snapshot, name string, workload *con
 	return gateway.Route{}, false
 }
 
-func (p *routeProvider) MatchRoute(_, method, path string) (gateway.Route, bool) {
+func (p *routeProvider) MatchRoute(host, method, path string) (gateway.Route, bool) {
 	if p == nil || p.srv == nil {
+		return gateway.Route{}, false
+	}
+	if p.srv.isAdminHost(host) {
 		return gateway.Route{}, false
 	}
 	snap := p.srv.currentState()

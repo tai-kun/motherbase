@@ -15,6 +15,8 @@ import { seedFull } from "./_seed.ts";
 import type { SeedData } from "./_seed.ts";
 
 const HOST = "127.0.0.1";
+const ADMIN_HOST = "localhost";
+const WORKLOAD_HOST = "mb.localhost";
 const ROOT = resolve(import.meta.dirname, "..", "..");
 const CONTROL_BINARY = join(ROOT, "dist", "motherbase");
 const CLI_BINARY = join(ROOT, "dist", "mb");
@@ -80,6 +82,7 @@ export interface BackendHandle {
   readonly oidcIssuer: string;
   readonly runSuffix: string;
   readonly runnerUrl: string;
+  readonly workloadUrl: string;
   readonly tempRoot: string;
   readonly workDir: string;
   apiToken: string;
@@ -434,7 +437,9 @@ export async function startBackend(options: StartBackendOptions): Promise<Backen
   while (runnerPort === controlPort) {
     runnerPort = await pickFreePort();
   }
-  const baseUrl = `http://${HOST}:${controlPort}`;
+  const baseUrl = `http://${ADMIN_HOST}:${controlPort}`;
+  const internalControlUrl = `http://${HOST}:${controlPort}`;
+  const workloadUrl = `http://${WORKLOAD_HOST}:${controlPort}`;
   const runnerUrl = `http://${HOST}:${runnerPort}`;
   const internalSecret = registerSecret(randomBytes(32).toString("base64url"));
   const bootstrapToken = registerSecret(`mbadmin_${randomBytes(32).toString("base64url")}`);
@@ -519,7 +524,7 @@ export async function startBackend(options: StartBackendOptions): Promise<Backen
         MOTHERBASE_LISTEN: `${HOST}:${controlPort}`,
         MOTHERBASE_DATA_DIR: controlDataDir,
         MOTHERBASE_PUBLIC_URL: baseUrl,
-        MOTHERBASE_CONTROL_URL: baseUrl,
+        MOTHERBASE_CONTROL_URL: internalControlUrl,
         MOTHERBASE_BOOTSTRAP_TOKEN: bootstrapToken,
         MOTHERBASE_INTERNAL_SECRET: internalSecret,
         MOTHERBASE_ISOLATE_RUNNER_URL: runnerUrl,
@@ -535,7 +540,7 @@ export async function startBackend(options: StartBackendOptions): Promise<Backen
       buildCleanEnv({
         MOTHERBASE_LISTEN: `${HOST}:${runnerPort}`,
         MOTHERBASE_DATA_DIR: runnerDataDir,
-        MOTHERBASE_CONTROL_URL: baseUrl,
+        MOTHERBASE_CONTROL_URL: internalControlUrl,
         MOTHERBASE_WORKERD_BIN: WORKERD_BINARY,
         MOTHERBASE_PROBE_LISTEN: `${HOST}:0`,
         MOTHERBASE_INTERNAL_SECRET: internalSecret,
@@ -569,6 +574,7 @@ export async function startBackend(options: StartBackendOptions): Promise<Backen
       runnerUrl,
       runSuffix,
       oidcIssuer: oidcServer.issuer,
+      workloadUrl,
       adminPassword,
       adminUsername: ADMIN_USERNAME,
       bootstrapToken,

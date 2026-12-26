@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -66,6 +67,7 @@ type Options struct {
 	BootstrapToken string
 	FlowKey        []byte
 	PublicURL      string
+	AdminHost      string
 	SecureCookies  bool
 	SessionTTL     time.Duration
 	Now            func() time.Time
@@ -347,14 +349,6 @@ func configuredURLScheme(raw string) string {
 	return ""
 }
 
-func configuredURLHost(raw string) string {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return ""
-	}
-	return parsed.Host
-}
-
 func (s *Service) expectedCookieScheme(r *http.Request) string {
 	if r != nil && r.TLS != nil {
 		return "https"
@@ -374,13 +368,55 @@ func (s *Service) expectedCookieScheme(r *http.Request) string {
 	return "http"
 }
 
+func normalizeLowerHost(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
+func urlHostLower(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" {
+		return ""
+	}
+	return normalizeLowerHost(parsed.Host)
+}
+
+func bareHostname(host string) string {
+	u := &url.URL{Host: strings.TrimSpace(host)}
+	return strings.ToLower(u.Hostname())
+}
+
+func sameHostValue(a, b string) bool {
+	a = normalizeLowerHost(a)
+	b = normalizeLowerHost(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	return bareHostname(a) == bareHostname(b)
+}
+
+func (s *Service) csrfAdminHost() string {
+	if h := normalizeLowerHost(s.currentSpec().Gateway.AdminHost); h != "" {
+		return h
+	}
+	if h := normalizeLowerHost(s.opts.AdminHost); h != "" {
+		return h
+	}
+	if h := urlHostLower(os.Getenv("MOTHERBASE_PUBLIC_URL")); h != "" {
+		return h
+	}
+	return urlHostLower(s.opts.PublicURL)
+}
+
 func (s *Service) sameOriginRequest(r *http.Request, origin string) bool {
 	if r == nil || origin == "" {
 		return false
 	}
-	host := r.Host
+	host := s.csrfAdminHost()
 	if host == "" {
-		host = configuredURLHost(s.opts.PublicURL)
+		host = r.Host
 	}
 	if host == "" {
 		return false
@@ -392,7 +428,7 @@ func (s *Service) sameOriginRequest(r *http.Request, origin string) bool {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return false
 	}
-	return parsed.Scheme == s.expectedCookieScheme(r) && strings.EqualFold(parsed.Host, host)
+	return parsed.Scheme == s.expectedCookieScheme(r) && sameHostValue(parsed.Host, host)
 }
 
 func (s *Service) cookieCSRFValid(r *http.Request) bool {

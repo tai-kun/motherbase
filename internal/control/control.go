@@ -73,6 +73,7 @@ type Options struct {
 	SecureCookies        bool
 	ControlPlaneURL      string
 	PublicBaseURL        string
+	AdminHost            string
 	IsolateRunnerURL     string
 	Namespace            string
 	Image                string
@@ -371,6 +372,7 @@ func New(opts Options) (*Server, error) { //nolint:gocritic // public API takes 
 		BootstrapToken: normalized.BootstrapToken,
 		SecureCookies:  normalized.SecureCookies,
 		PublicURL:      normalized.PublicBaseURL,
+		AdminHost:      normalized.AdminHost,
 		FlowKey:        []byte(normalized.InternalSecret),
 		Now:            normalized.Now,
 		Logger:         logger,
@@ -443,13 +445,14 @@ func New(opts Options) (*Server, error) { //nolint:gocritic // public API takes 
 
 	apiHandler := srv.apiHandler()
 	gw, err := gateway.New(gateway.Options{
-		Next:         apiHandler,
-		Routes:       &routeProvider{srv: srv},
-		Auth:         humanAuthenticator{svc: authService},
-		Authz:        authorizer,
-		Capabilities: capabilityAdapter{mgr: capabilities},
-		Logger:       logger,
-		Now:          normalized.Now,
+		Next:          apiHandler,
+		Routes:        &routeProvider{srv: srv},
+		Auth:          humanAuthenticator{svc: authService},
+		Authz:         authorizer,
+		Capabilities:  capabilityAdapter{mgr: capabilities},
+		Logger:        logger,
+		Now:           normalized.Now,
+		AdminHostFunc: srv.adminHost,
 		TrustedProxies: func() []string {
 			return append([]string(nil), srv.currentSpec().Auth.Perimeter.TrustedProxies...)
 		},
@@ -590,6 +593,53 @@ func (s *Server) currentSpec() *configspec.Spec {
 		return &configspec.Spec{}
 	}
 	return snap.spec
+}
+
+func (s *Server) adminHost() string {
+	if spec := s.currentSpec(); spec != nil {
+		if h := strings.ToLower(strings.TrimSpace(spec.Gateway.AdminHost)); h != "" {
+			return h
+		}
+	}
+	if h := strings.ToLower(strings.TrimSpace(s.opts.AdminHost)); h != "" {
+		return h
+	}
+	if h := publicURLHostLower(os.Getenv("MOTHERBASE_PUBLIC_URL")); h != "" {
+		return h
+	}
+	if h := publicURLHostLower(s.opts.PublicBaseURL); h != "" {
+		return h
+	}
+	return "localhost"
+}
+
+func publicURLHostLower(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" {
+		return ""
+	}
+	return strings.ToLower(parsed.Host)
+}
+
+func hostBareName(host string) string {
+	u := &url.URL{Host: strings.TrimSpace(host)}
+	return strings.ToLower(u.Hostname())
+}
+
+func hostValuesEqual(a, b string) bool {
+	a = strings.ToLower(strings.TrimSpace(a))
+	b = strings.ToLower(strings.TrimSpace(b))
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	return hostBareName(a) == hostBareName(b)
+}
+
+func (s *Server) isAdminHost(requestHost string) bool {
+	return hostValuesEqual(requestHost, s.adminHost())
 }
 
 func (s *Server) currentSQLiteSpec() *configspec.Spec {

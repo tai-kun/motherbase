@@ -624,7 +624,8 @@ func (i *Installer) installIntoK3d(ctx context.Context, opts *Options) error {
 		return err
 	}
 	url := publicURL(opts)
-	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nURL: %s\nConfigure CLI: export MOTHERBASE_API_URL=%s\nBootstrap token: %s (shown once; store it securely)\n", url, url, creds.BootstrapToken); err != nil {
+	workload := workloadURL(opts)
+	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nURL: %s\nAdmin URL: %s\nWorkload URL: %s\nConfigure CLI: export MOTHERBASE_API_URL=%s\nBootstrap token: %s (shown once; store it securely)\n", url, url, workload, url, creds.BootstrapToken); err != nil {
 		return fmt.Errorf("write install summary: %w", err)
 	}
 	return nil
@@ -676,7 +677,7 @@ func (i *Installer) runK3s(ctx context.Context, opts *Options) error {
 	if err := i.waitRollouts(ctx, kubeconfigPath, opts.Namespace); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nAccess: Service motherbase-control (LoadBalancer) in namespace %s, port 80 (k3s publishes on host port 80/443; --host-port is k3d-only)\nBootstrap token: %s (shown once; store it securely)\n", opts.Namespace, creds.BootstrapToken); err != nil {
+	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nAccess: Service motherbase-control (LoadBalancer) in namespace %s, port 80 (k3s publishes on host port 80/443; --host-port is k3d-only)\nAdmin URL: %s\nWorkload URL: %s\nBootstrap token: %s (shown once; store it securely)\n", opts.Namespace, publicURL(opts), workloadURL(opts), creds.BootstrapToken); err != nil {
 		return fmt.Errorf("write install summary: %w", err)
 	}
 	return nil
