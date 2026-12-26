@@ -1,11 +1,18 @@
 import type { BucketInfo, ObjectInfo, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
-import { For, Show, onSettled, createMemo, createSignal } from "solid-js";
+import { useQuery } from "@tanstack/solid-query";
+import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { textToBytes } from "../_base64.js";
 import { ElementRef } from "../_element-ref.js";
 import { describeError } from "../_errors.js";
 import { formatBytes, shortDigest, formatTimestamp } from "../_format.js";
+import {
+  queryDataOrNull,
+  createQueryError,
+  s3BucketsQueryOptions,
+  s3ObjectsQueryOptions,
+} from "../_queries.js";
 import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
@@ -42,15 +49,27 @@ function resetFileInput(input: HTMLInputElement | undefined): void {
 
 /** S3 バケット・オブジェクトの一覧、アップロード、削除、署名 URL を扱う画面です。 */
 export function S3Page(props: S3PageProps): JSX.Element {
-  const [buckets, setBuckets] = createSignal<BucketInfo[] | null>(null);
-  const [bucketsLoading, setBucketsLoading] = createSignal(true);
-  const [bucketsError, setBucketsError] = createSignal<string | null>(null);
   const [selectedBucket, setSelectedBucket] = createSignal<string | null>(null);
-
-  const [objects, setObjects] = createSignal<ObjectInfo[] | null>(null);
-  const [objectsLoading, setObjectsLoading] = createSignal(false);
-  const [objectsError, setObjectsError] = createSignal<string | null>(null);
   const [prefixInput, setPrefixInput] = createSignal("");
+  const [appliedPrefix, setAppliedPrefix] = createSignal("");
+
+  const bucketsQuery = useQuery(() => s3BucketsQueryOptions(props.clients));
+  const bucketsErrorBanner = createQueryError(bucketsQuery);
+  const objectsQuery = useQuery(() => {
+    const bucket = selectedBucket();
+
+    return {
+      ...s3ObjectsQueryOptions(props.clients, bucket ?? "", appliedPrefix()),
+      enabled: bucket !== null,
+    };
+  });
+
+  const buckets = () => queryDataOrNull(bucketsQuery);
+  const bucketsLoading = () => bucketsQuery.isFetching;
+  const bucketsError = () => (bucketsQuery.isError ? describeError(bucketsQuery.error) : null);
+  const objects = () => queryDataOrNull(objectsQuery);
+  const objectsLoading = () => selectedBucket() !== null && objectsQuery.isFetching;
+  const objectsError = () => (objectsQuery.isError ? describeError(objectsQuery.error) : null);
 
   const [notice, setNotice] = createSignal<Notice | null>(null);
   const [actionError, setActionError] = createSignal<string | null>(null);
@@ -69,9 +88,31 @@ export function S3Page(props: S3PageProps): JSX.Element {
   const [deleteBusy, setDeleteBusy] = createSignal(false);
   const [deleteError, setDeleteError] = createSignal<string | null>(null);
 
-  const [objectsRequestSeq, setObjectsRequestSeq] = createSignal(0);
-  const [bucketsRequestSeq, setBucketsRequestSeq] = createSignal(0);
   const [signedRequestSeq, setSignedRequestSeq] = createSignal(0);
+
+  createEffect(
+    () => {
+      if (!bucketsQuery.isSuccess) {
+        return null;
+      }
+      const list = bucketsQuery.data;
+      const current = selectedBucket();
+      const stillExists = current !== null && list.some((bucket) => bucket.name === current);
+
+      return {
+        current,
+        nextName: stillExists ? current : (list[0]?.name ?? null),
+      };
+    },
+    (selection) => {
+      if (selection === null || selection.nextName === selection.current) {
+        return;
+      }
+      setSelectedBucket(selection.nextName);
+      setPrefixInput("");
+      setAppliedPrefix("");
+    },
+  );
 
   const selectedBucketInfo = createMemo(() => {
     const name = selectedBucket();
@@ -79,68 +120,35 @@ export function S3Page(props: S3PageProps): JSX.Element {
     return name === null ? null : (buckets()?.find((bucket) => bucket.name === name) ?? null);
   });
 
-  const loadObjects = async (bucket: string, prefix: string): Promise<void> => {
-    const requestId = objectsRequestSeq() + 1;
-    setObjectsRequestSeq(requestId);
-    const isCurrent = (): boolean =>
-      requestId === objectsRequestSeq() && selectedBucket() === bucket;
-    setObjects(null);
-    setObjectsError(null);
-    setObjectsLoading(true);
-    try {
-      const response = await props.clients.s3.listObjects({
-        bucket,
-        prefix,
-      });
-      if (isCurrent()) {
-        setObjects(response.objects);
-      }
-    } catch (error) {
-      if (isCurrent()) {
-        setObjectsError(describeError(error));
-      }
-    } finally {
-      if (isCurrent()) {
-        setObjectsLoading(false);
+  const refreshBuckets = async (): Promise<void> => {
+    const previous = selectedBucket();
+    const result = await bucketsQuery.refetch();
+    if (!result.isSuccess) {
+      return;
+    }
+    const current = selectedBucket();
+    if (
+      previous !== null &&
+      current === previous &&
+      result.data.some((bucket) => bucket.name === current)
+    ) {
+      const prefix = prefixInput().trim();
+      if (prefix === appliedPrefix()) {
+        await objectsQuery.refetch();
+      } else {
+        setAppliedPrefix(prefix);
       }
     }
   };
 
-  const loadBuckets = async (): Promise<void> => {
-    const requestId = bucketsRequestSeq() + 1;
-    setBucketsRequestSeq(requestId);
-    setBucketsLoading(true);
-    try {
-      const response = await props.clients.s3.listBuckets({});
-      if (requestId !== bucketsRequestSeq()) {
-        return;
-      }
-      setBuckets(response.buckets);
-      setBucketsError(null);
-      const current = selectedBucket();
-      const stillExists =
-        current !== null && response.buckets.some((bucket) => bucket.name === current);
-      const nextName = stillExists ? current : (response.buckets[0]?.name ?? null);
-      setSelectedBucket(nextName);
-      if (nextName === null) {
-        setObjectsRequestSeq((previous) => previous + 1);
-        setObjects(null);
-        setObjectsError(null);
-        setObjectsLoading(false);
-      } else {
-        await loadObjects(nextName, stillExists ? prefixInput().trim() : "");
-        if (!stillExists && requestId === bucketsRequestSeq()) {
-          setPrefixInput("");
-        }
-      }
-    } catch (error) {
-      if (requestId === bucketsRequestSeq()) {
-        setBucketsError(describeError(error));
-      }
-    } finally {
-      if (requestId === bucketsRequestSeq()) {
-        setBucketsLoading(false);
-      }
+  const reloadObjects = async (bucket: string, prefix: string): Promise<void> => {
+    if (selectedBucket() !== bucket) {
+      return;
+    }
+    if (prefix === appliedPrefix()) {
+      await objectsQuery.refetch();
+    } else {
+      setAppliedPrefix(prefix);
     }
   };
 
@@ -153,33 +161,30 @@ export function S3Page(props: S3PageProps): JSX.Element {
     resetFileInput(fileInput.value);
   };
 
-  onSettled(() => {
-    void loadBuckets();
-  });
-
   const selectBucket = (bucket: BucketInfo): void => {
     if (selectedBucket() === bucket.name) {
       return;
     }
-    setObjectsRequestSeq((previous) => previous + 1);
     setSignedRequestSeq((previous) => previous + 1);
     setSelectedBucket(bucket.name);
     setPrefixInput("");
+    setAppliedPrefix("");
     setNotice(null);
     setActionError(null);
     setSignedUrl(null);
     setSignedBusyKey(null);
     clearUploadForm();
-    setObjects(null);
-    setObjectsError(null);
-    setObjectsLoading(false);
-    void loadObjects(bucket.name, "");
   };
 
   const refreshObjects = (): void => {
-    const bucket = selectedBucket();
-    if (bucket !== null) {
-      void loadObjects(bucket, prefixInput().trim());
+    if (selectedBucket() === null) {
+      return;
+    }
+    const prefix = prefixInput().trim();
+    if (prefix === appliedPrefix()) {
+      void objectsQuery.refetch();
+    } else {
+      setAppliedPrefix(prefix);
     }
   };
 
@@ -275,7 +280,7 @@ export function S3Page(props: S3PageProps): JSX.Element {
         setUploadContentType("");
         setSelectedFile(null);
         resetFileInput(fileInput.value);
-        await loadObjects(bucket, prefixInput().trim());
+        await reloadObjects(bucket, prefixInput().trim());
       }
     } catch (error) {
       if (selectedBucket() === bucket) {
@@ -326,7 +331,7 @@ export function S3Page(props: S3PageProps): JSX.Element {
         setSignedUrl(null);
       }
       if (selectedBucket() === target.bucket) {
-        await loadObjects(target.bucket, prefixInput().trim());
+        await reloadObjects(target.bucket, prefixInput().trim());
       }
     } catch (error) {
       setDeleteError(describeError(error));
@@ -349,7 +354,7 @@ export function S3Page(props: S3PageProps): JSX.Element {
             type="button"
             class={shared["button"]}
             disabled={bucketsLoading()}
-            onClick={() => void loadBuckets()}
+            onClick={() => void refreshBuckets()}
           >
             {bucketsLoading() ? "更新中…" : "更新"}
           </button>
@@ -368,9 +373,9 @@ export function S3Page(props: S3PageProps): JSX.Element {
           </Banner>
         )}
       </Show>
-      <Show when={bucketsError() !== null && buckets() !== null}>
-        <Banner tone="error" onDismiss={() => setBucketsError(null)}>
-          {bucketsError()}
+      <Show when={bucketsErrorBanner.message() !== null && buckets() !== null}>
+        <Banner tone="error" onDismiss={bucketsErrorBanner.dismiss}>
+          {bucketsErrorBanner.message()}
         </Banner>
       </Show>
 
@@ -381,7 +386,7 @@ export function S3Page(props: S3PageProps): JSX.Element {
             when={bucketsError() !== null && buckets() === null}
             fallback={<LoadingState label="バケットを取得しています…" />}
           >
-            <ErrorState message={bucketsError() ?? ""} onRetry={() => void loadBuckets()} />
+            <ErrorState message={bucketsError() ?? ""} onRetry={() => void refreshBuckets()} />
           </Show>
         }
       >

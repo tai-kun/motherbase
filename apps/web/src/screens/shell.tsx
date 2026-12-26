@@ -6,12 +6,23 @@ import type {
 } from "@motherbase/api";
 import { Role } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
+import { useQuery, QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import {
+  Link,
+  Outlet,
+  Navigate,
+  createRoute,
+  useNavigate,
+  createRouter,
+  RouterProvider,
+  useRouterState,
+  createRootRoute,
+  createHashHistory,
+} from "@tanstack/solid-router";
 import {
   For,
   lazy,
   Show,
-  Match,
-  Switch,
   Loading,
   onSettled,
   createMemo,
@@ -21,11 +32,18 @@ import {
 
 import { describeError } from "../_errors.js";
 import { roleLabel, authKindLabel, authModeLabel, perimeterProviderLabel } from "../_labels.js";
-import { parseHash, routeMeta, ROUTE_META, isRouteHash, routeToHash } from "../_routing.js";
+import {
+  queryKeys,
+  createQueryError,
+  configQueryOptions,
+  whoAmIQueryOptions,
+} from "../_queries.js";
+import { isRouteId, routeMeta, ROUTE_META, DEFAULT_ROUTE } from "../_routing.js";
 import type { RouteId } from "../_routing.js";
 import { Badge, Banner, LoadingState } from "../components/ui.js";
 import { KvPage } from "./kv-page.js";
 import { LogsPage } from "./logs-page.js";
+import { NotFoundPage } from "./not-found-page.js";
 import { OverviewPage } from "./overview-page.js";
 import { PasskeysPage } from "./passkeys-page.js";
 import { S3Page } from "./s3-page.js";
@@ -45,46 +63,54 @@ export interface ShellProps {
   readonly onRefreshAuth: () => Promise<void>;
 }
 
-function updateDocumentTitle(route: RouteId): void {
-  document.title = `${routeMeta(route).label} - MotherBase`;
+interface ShellChromeProps extends ShellProps {
+  readonly children: JSX.Element;
 }
 
-/** 認証後のアプリケーションシェル（トップバー・サイドバー・ページ切り替え）です。 */
-export function Shell(props: ShellProps): JSX.Element {
+function titleForPath(pathname: string): string {
+  const segment = pathname.replace(/^\/+/u, "").split("/")[0] ?? "";
+  if (segment === "") {
+    return `${routeMeta(DEFAULT_ROUTE).label} - MotherBase`;
+  }
+  if (isRouteId(segment)) {
+    return `${routeMeta(segment).label} - MotherBase`;
+  }
+
+  return "ページが見つかりません - MotherBase";
+}
+
+function routePath(route: RouteId): string {
+  return `/${route}`;
+}
+
+function updateDocumentTitle(title: string): void {
+  document.title = title;
+}
+
+function OverviewRoute(props: { readonly clients: MotherbaseClients }): JSX.Element {
+  const navigate = useNavigate();
+
+  return (
+    <OverviewPage clients={props.clients} onOpenConfig={() => void navigate({ to: "/config" })} />
+  );
+}
+
+function ShellChrome(props: ShellChromeProps): JSX.Element {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const mobileQuery =
     typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 900px)") : null;
-  const [route, setRoute] = createSignal<RouteId>(parseHash(window.location.hash));
   const [navOpen, setNavOpen] = createSignal(false);
   const [isMobile, setIsMobile] = createSignal(mobileQuery?.matches ?? false);
-  const [whoAmI, setWhoAmI] = createSignal<WhoAmIResponse | null>(null);
-  const [configRevision, setConfigRevision] = createSignal<ConfigRevision | null | undefined>(
-    undefined,
-  );
-  const [revisionError, setRevisionError] = createSignal<string | null>(null);
   const [loggingOut, setLoggingOut] = createSignal(false);
   const [logoutError, setLogoutError] = createSignal<string | null>(null);
 
-  const navigate = (next: RouteId): void => {
-    setRoute(next);
-    setNavOpen(false);
-    const target = routeToHash(next);
-    if (window.location.hash !== target) {
-      window.location.hash = target;
-    }
-  };
+  const whoAmIQuery = useQuery(() => whoAmIQueryOptions(props.clients));
+  const configQuery = useQuery(() => configQueryOptions(props.clients));
+  const revisionErrorBanner = createQueryError(configQuery);
 
-  const handleHashChange = (): void => {
-    const next = parseHash(window.location.hash);
-    setRoute(next);
-    setNavOpen(false);
-    if (!isRouteHash(window.location.hash)) {
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}${window.location.search}${routeToHash(next)}`,
-      );
-    }
-  };
+  const whoAmI = (): WhoAmIResponse | null => (whoAmIQuery.isSuccess ? whoAmIQuery.data : null);
+  const revisionError = (): string | null =>
+    configQuery.isError ? describeError(configQuery.error) : null;
 
   const handleMobileChange = (event: MediaQueryListEvent): void => {
     setIsMobile(event.matches);
@@ -97,41 +123,24 @@ export function Shell(props: ShellProps): JSX.Element {
   };
 
   createEffect(
-    () => route(),
-    (current) => {
-      updateDocumentTitle(current);
+    () => titleForPath(pathname()),
+    (title) => {
+      updateDocumentTitle(title);
+    },
+  );
+
+  createEffect(
+    () => pathname(),
+    () => {
+      setNavOpen(false);
     },
   );
 
   onSettled(() => {
-    window.addEventListener("hashchange", handleHashChange);
     window.addEventListener("keydown", handleWindowKeydown);
     mobileQuery?.addEventListener("change", handleMobileChange);
-    if (!isRouteHash(window.location.hash)) {
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}${window.location.search}${routeToHash(route())}`,
-      );
-    }
-    void props.clients.auth
-      .whoAmI({})
-      .then((response) => {
-        setWhoAmI(response);
-      })
-      .catch(() => undefined);
-    void props.clients.config
-      .getConfig({})
-      .then((response) => {
-        setConfigRevision(response.config ?? null);
-        setRevisionError(null);
-      })
-      .catch((error: unknown) => {
-        setRevisionError(describeError(error));
-      });
 
     return () => {
-      window.removeEventListener("hashchange", handleHashChange);
       window.removeEventListener("keydown", handleWindowKeydown);
       mobileQuery?.removeEventListener("change", handleMobileChange);
     };
@@ -145,13 +154,16 @@ export function Shell(props: ShellProps): JSX.Element {
     return info === null ? "—" : authKindLabel(info.authKind);
   });
   const revisionText = createMemo(() => {
-    if (revisionError() !== null) {
+    if (configQuery.isError) {
       return "設定 Rev. —";
     }
-    const current = configRevision();
-    if (current === undefined) {
+    if (configQuery.isPending) {
       return "設定 Rev. …";
     }
+    if (!configQuery.isSuccess) {
+      return "設定 Rev. …";
+    }
+    const current = configQuery.data;
     if (current === null) {
       return "設定 Rev. —";
     }
@@ -201,19 +213,17 @@ export function Shell(props: ShellProps): JSX.Element {
           >
             ☰
           </button>
-          <a
-            href={routeToHash("overview")}
+          <Link
+            to="/overview"
             class={styles["brand"]}
-            onClick={(event) => {
-              event.preventDefault();
-              navigate("overview");
-            }}
+            activeProps={{}}
+            onClick={() => setNavOpen(false)}
           >
             <span class={styles["brandMark"]} aria-hidden="true">
               M
             </span>
             <span class={styles["brandName"]}>MotherBase</span>
-          </a>
+          </Link>
         </div>
         <div class={styles["topbarRight"]}>
           <span class={styles["revisionChip"]} title={revisionTitle()}>
@@ -284,23 +294,17 @@ export function Shell(props: ShellProps): JSX.Element {
               <For each={ROUTE_META}>
                 {(item) => (
                   <li>
-                    <a
-                      href={routeToHash(item.id)}
-                      class={[
-                        styles["navLink"],
-                        route() === item.id ? styles["navLinkActive"] : undefined,
-                      ]}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        navigate(item.id);
-                      }}
-                      aria-current={route() === item.id ? "page" : undefined}
+                    <Link
+                      to={routePath(item.id)}
+                      class={styles["navLink"]}
+                      activeProps={{ class: styles["navLinkActive"] }}
+                      onClick={() => setNavOpen(false)}
                     >
                       <span class={styles["navIcon"]} aria-hidden="true">
                         {item.icon}
                       </span>
                       <span>{item.label}</span>
-                    </a>
+                    </Link>
                   </li>
                 )}
               </For>
@@ -331,60 +335,133 @@ export function Shell(props: ShellProps): JSX.Element {
 
         <main id="main-content" class={styles["main"]} tabindex="-1">
           <Loading fallback={<LoadingState label="ページを読み込んでいます…" />}>
-            <Switch fallback={<OverviewPage clients={props.clients} />}>
-              <Match when={route() === "config"}>
-                <ConfigPage
-                  clients={props.clients}
-                  onRevision={(config) => {
-                    setConfigRevision(config ?? null);
-                    setRevisionError(null);
-                  }}
-                />
-              </Match>
-              <Match when={route() === "workloads"}>
-                <WorkloadsPage
-                  clients={props.clients}
-                  onRevision={(config) => {
-                    setConfigRevision(config ?? null);
-                    setRevisionError(null);
-                  }}
-                />
-              </Match>
-              <Match when={route() === "sqlite"}>
-                <SqlitePage clients={props.clients} />
-              </Match>
-              <Match when={route() === "secrets"}>
-                <SecretsPage clients={props.clients} />
-              </Match>
-              <Match when={route() === "logs"}>
-                <LogsPage clients={props.clients} />
-              </Match>
-              <Match when={route() === "kv"}>
-                <KvPage clients={props.clients} />
-              </Match>
-              <Match when={route() === "s3"}>
-                <S3Page clients={props.clients} />
-              </Match>
-              <Match when={route() === "tokens"}>
-                <TokensPage clients={props.clients} />
-              </Match>
-              <Match when={route() === "passkeys"}>
-                <PasskeysPage
-                  clients={props.clients}
-                  currentUsername={props.status.user?.username}
-                />
-              </Match>
-            </Switch>
+            {props.children}
           </Loading>
         </main>
       </div>
-      <Show when={revisionError()}>
+      <Show when={revisionErrorBanner.message()}>
         <div class={styles["globalNotice"]}>
-          <Banner tone="warning" onDismiss={() => setRevisionError(null)}>
-            設定リビジョンを取得できませんでした: {revisionError()}
+          <Banner tone="warning" onDismiss={revisionErrorBanner.dismiss}>
+            設定リビジョンを取得できませんでした: {revisionErrorBanner.message()}
           </Banner>
         </div>
       </Show>
     </div>
+  );
+}
+
+function createShellRouteTree(props: ShellProps, queryClient: QueryClient) {
+  const rootRoute = createRootRoute({
+    component: () => <Outlet />,
+    shellComponent: (shell) => <ShellChrome {...props}>{shell.children}</ShellChrome>,
+    notFoundComponent: () => <NotFoundPage />,
+  });
+
+  const indexRoute = createRoute({
+    path: "/",
+    component: () => <Navigate to="/overview" replace />,
+    getParentRoute: () => rootRoute,
+  });
+  const overviewRoute = createRoute({
+    path: "/overview",
+    component: () => <OverviewRoute clients={props.clients} />,
+    getParentRoute: () => rootRoute,
+  });
+  const configRoute = createRoute({
+    path: "/config",
+    component: () => (
+      <ConfigPage
+        clients={props.clients}
+        onRevision={(config: ConfigRevision | undefined) => {
+          queryClient.setQueryData<ConfigRevision | null>(queryKeys.config, config ?? null);
+        }}
+      />
+    ),
+    getParentRoute: () => rootRoute,
+  });
+  const workloadsRoute = createRoute({
+    path: "/workloads",
+    component: () => (
+      <WorkloadsPage
+        clients={props.clients}
+        onRevision={(config: ConfigRevision | undefined) => {
+          queryClient.setQueryData<ConfigRevision | null>(queryKeys.config, config ?? null);
+        }}
+      />
+    ),
+    getParentRoute: () => rootRoute,
+  });
+  const sqliteRoute = createRoute({
+    path: "/sqlite",
+    component: () => <SqlitePage clients={props.clients} />,
+    getParentRoute: () => rootRoute,
+  });
+  const secretsRoute = createRoute({
+    path: "/secrets",
+    component: () => <SecretsPage clients={props.clients} />,
+    getParentRoute: () => rootRoute,
+  });
+  const logsRoute = createRoute({
+    path: "/logs",
+    component: () => <LogsPage clients={props.clients} />,
+    getParentRoute: () => rootRoute,
+  });
+  const kvRoute = createRoute({
+    path: "/kv",
+    component: () => <KvPage clients={props.clients} />,
+    getParentRoute: () => rootRoute,
+  });
+  const s3Route = createRoute({
+    path: "/s3",
+    component: () => <S3Page clients={props.clients} />,
+    getParentRoute: () => rootRoute,
+  });
+  const tokensRoute = createRoute({
+    path: "/tokens",
+    component: () => <TokensPage clients={props.clients} />,
+    getParentRoute: () => rootRoute,
+  });
+  const passkeysRoute = createRoute({
+    path: "/passkeys",
+    component: () => (
+      <PasskeysPage clients={props.clients} currentUsername={props.status.user?.username} />
+    ),
+    getParentRoute: () => rootRoute,
+  });
+
+  return rootRoute.addChildren([
+    indexRoute,
+    overviewRoute,
+    configRoute,
+    workloadsRoute,
+    sqliteRoute,
+    secretsRoute,
+    logsRoute,
+    kvRoute,
+    s3Route,
+    tokensRoute,
+    passkeysRoute,
+  ]);
+}
+
+/** 認証後のアプリケーションシェル（トップバー・サイドバー・ページ切り替え）です。 */
+export function Shell(props: ShellProps): JSX.Element {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+  const router = createRouter({
+    history: createHashHistory(),
+    routeTree: createShellRouteTree(props, queryClient),
+  });
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   );
 }
