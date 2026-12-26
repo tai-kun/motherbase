@@ -14,7 +14,7 @@ import { vi, test, expect, describe, afterEach } from "vite-plus/test";
 import { S3Page } from "../src/screens/s3-page.js";
 import { click, waitFor, findButton, setFieldValue, inputBySelector } from "./_dom.js";
 import { fakeBucket, fakeObject, createFakeClients } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mountWithQueryClient } from "./_query.js";
 
 function objectIn(bucket: string, key: string, contentType = "text/plain") {
   return create(ObjectInfoSchema, {
@@ -88,7 +88,7 @@ void describe("S3Page", () => {
       .mockRejectedValueOnce(new ConnectError("upload failed", Code.InvalidArgument))
       .mockResolvedValueOnce(create(PutObjectResponseSchema, {}));
     clients.s3.putObject = putObject;
-    const view = mount(() => <S3Page clients={clients} />);
+    const view = mountWithQueryClient(() => <S3Page clients={clients} />);
 
     // Act / Assert
     expect(view.container.textContent).toContain("バケットを取得しています…");
@@ -230,7 +230,7 @@ void describe("S3Page", () => {
       .mockRejectedValueOnce(new ConnectError("delete failed", Code.FailedPrecondition))
       .mockResolvedValueOnce(create(DeleteObjectResponseSchema, {}));
     clients.s3.deleteObject = deleteObject;
-    const view = mount(() => <S3Page clients={clients} />);
+    const view = mountWithQueryClient(() => <S3Page clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("hello.txt");
     });
@@ -293,7 +293,7 @@ void describe("S3Page", () => {
           resolveSigned = resolve;
         }),
     );
-    const view = mount(() => <S3Page clients={clients} />);
+    const view = mountWithQueryClient(() => <S3Page clients={clients} />);
     await waitFor(() => {
       expect(listObjects).toHaveBeenCalledWith({
         bucket: "assets",
@@ -357,7 +357,7 @@ void describe("S3Page", () => {
           resolveUpload = resolve;
         }),
     );
-    const view = mount(() => <S3Page clients={clients} />);
+    const view = mountWithQueryClient(() => <S3Page clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("hello.txt");
     });
@@ -412,7 +412,7 @@ void describe("S3Page", () => {
           resolveDelete = resolve;
         }),
     );
-    const view = mount(() => <S3Page clients={clients} />);
+    const view = mountWithQueryClient(() => <S3Page clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("hello.txt");
     });
@@ -443,7 +443,7 @@ void describe("S3Page", () => {
     emptyClients.s3.listBuckets = vi.fn(async () =>
       create(ListBucketsResponseSchema, { buckets: [] }),
     );
-    const emptyView = mount(() => <S3Page clients={emptyClients} />);
+    const emptyView = mountWithQueryClient(() => <S3Page clients={emptyClients} />);
     await waitFor(() => {
       expect(emptyView.container.textContent).toContain("バケットがまだありません");
     });
@@ -468,7 +468,7 @@ void describe("S3Page", () => {
         create(ListObjectsResponseSchema, { objects: [fakeObject("hello.txt")] }),
       );
     clients.s3.listObjects = listObjects;
-    const view = mount(() => <S3Page clients={clients} />);
+    const view = mountWithQueryClient(() => <S3Page clients={clients} />);
 
     // Act
     await waitFor(() => {

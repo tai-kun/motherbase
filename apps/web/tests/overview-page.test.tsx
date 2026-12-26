@@ -12,7 +12,7 @@ import { vi, test, expect, describe, afterEach } from "vite-plus/test";
 import { OverviewPage } from "../src/screens/overview-page.js";
 import { click, waitFor, findButton } from "./_dom.js";
 import { fakeWorkload, createFakeClients, fakeConfigRevision } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mountWithQueryClient } from "./_query.js";
 
 function metricsResponse(
   overrides: { hostname?: string; cpuPercent?: number; memoryUsed?: bigint } = {},
@@ -96,7 +96,7 @@ describe("OverviewPage", () => {
         }),
       }),
     );
-    const view = mount(() => <OverviewPage clients={clients} />);
+    const view = mountWithQueryClient(() => <OverviewPage clients={clients} />);
 
     // Act / Assert
     expect(view.container.textContent).toContain("ホストメトリクスを取得しています…");
@@ -140,7 +140,7 @@ describe("OverviewPage", () => {
       create(ListWorkloadsResponseSchema, { workloads: [] }),
     );
     clients.config.getConfig = vi.fn(async () => create(GetConfigResponseSchema, {}));
-    const view = mount(() => <OverviewPage clients={clients} />);
+    const view = mountWithQueryClient(() => <OverviewPage clients={clients} />);
 
     // Act / Assert
     await waitFor(() => {
@@ -170,7 +170,7 @@ describe("OverviewPage", () => {
         create(GetConfigResponseSchema, { config: fakeConfigRevision({ revision: 2n }) }),
       );
     clients.config.getConfig = getConfig;
-    const view = mount(() => <OverviewPage clients={clients} />);
+    const view = mountWithQueryClient(() => <OverviewPage clients={clients} />);
 
     // Act / Assert
     await waitFor(() => {
@@ -202,7 +202,7 @@ describe("OverviewPage", () => {
       create(ListWorkloadsResponseSchema, { workloads: [] }),
     );
     clients.config.getConfig = vi.fn(async () => create(GetConfigResponseSchema, {}));
-    const view = mount(() => <OverviewPage clients={clients} />);
+    const view = mountWithQueryClient(() => <OverviewPage clients={clients} />);
 
     // Act / Assert
     await waitFor(() => {
@@ -224,7 +224,7 @@ describe("OverviewPage", () => {
       create(ListWorkloadsResponseSchema, { workloads: [] }),
     );
     clients.config.getConfig = vi.fn(async () => create(GetConfigResponseSchema, {}));
-    const view = mount(() => <OverviewPage clients={clients} />);
+    const view = mountWithQueryClient(() => <OverviewPage clients={clients} />);
 
     // Act
     await vi.advanceTimersByTimeAsync(0);

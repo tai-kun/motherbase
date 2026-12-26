@@ -18,7 +18,7 @@ import {
   selectBySelector,
 } from "./_dom.js";
 import { fakeWorkload, createFakeClients } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mountWithQueryClient } from "./_query.js";
 
 interface EntryOptions {
   readonly level?: string;
@@ -105,7 +105,7 @@ describe("LogsPage", () => {
         workloads: [fakeWorkload({ name: "web" }), fakeWorkload({ name: "api" })],
       }),
     );
-    const view = mount(() => <LogsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <LogsPage clients={clients} />);
 
     // Act / Assert
     expect(view.container.textContent).toContain("ログを取得しています…");
@@ -183,7 +183,7 @@ describe("LogsPage", () => {
     clients.workloads.listWorkloads = vi
       .fn<typeof clients.workloads.listWorkloads>()
       .mockRejectedValue(new ConnectError("workloads down", Code.Unavailable));
-    const view = mount(() => <LogsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <LogsPage clients={clients} />);
 
     // Act / Assert
     await waitFor(() => {
@@ -244,7 +244,7 @@ describe("LogsPage", () => {
         },
       };
     });
-    const view = mount(() => <LogsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <LogsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("two");
     });
@@ -352,7 +352,7 @@ describe("LogsPage", () => {
       });
       return createHangingStream(signal);
     });
-    const view = mount(() => <LogsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <LogsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("ログがありません");
     });
@@ -414,7 +414,7 @@ describe("LogsPage", () => {
       });
       return createHangingStream(signal);
     });
-    const view = mount(() => <LogsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <LogsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("ログがありません");
     });
@@ -469,7 +469,7 @@ describe("LogsPage", () => {
       });
       return createHangingStream(signal);
     });
-    const view = mount(() => <LogsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <LogsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("ログがありません");
     });
@@ -523,7 +523,7 @@ describe("LogsPage", () => {
         },
       };
     });
-    const view = mount(() => <LogsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <LogsPage clients={clients} />);
 
     // Act
     await vi.advanceTimersByTimeAsync(0);

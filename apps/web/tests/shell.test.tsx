@@ -86,7 +86,9 @@ void describe("Shell", () => {
     ));
 
     // Act / Assert
-    expect(view.container.textContent).toContain("設定 Rev. …");
+    await waitFor(() => {
+      expect(view.container.textContent).toContain("設定 Rev. …");
+    });
     expect(view.container.textContent).toContain("MotherBase");
     expect(view.container.textContent).toContain("組み込み認証");
     for (const label of [
@@ -313,11 +315,15 @@ void describe("Shell", () => {
     click(findLink(view.container, "MotherBase"));
     expect(window.location.hash).toBe("#/overview");
 
-    window.location.hash = "#/secrets";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    window.history.back();
     await waitFor(() => {
-      expect(heading()).toBe("シークレット");
+      expect(heading()).toBe("パスキー");
     });
+    window.history.forward();
+    await waitFor(() => {
+      expect(heading()).toBe("概要");
+    });
+    expect(window.location.hash).toBe("#/overview");
 
     click(findButton(view.container, "ナビゲーションを開く"));
     const aside = view.container.querySelector("#app-sidebar");
@@ -365,7 +371,7 @@ void describe("Shell", () => {
     });
   });
 
-  test("未知のハッシュは概要へ正規化しタイトルを更新する", async () => {
+  test("未知のハッシュは 404 ページを表示し URL を書き換えない", async () => {
     // Arrange
     window.location.hash = "#/does-not-exist";
     const clients = createFakeClients();
@@ -387,19 +393,36 @@ void describe("Shell", () => {
 
     // Act / Assert
     await waitFor(() => {
+      expect(view.container.querySelector("h1")?.textContent).toBe("ページが見つかりません");
+    });
+    expect(window.location.hash).toBe("#/does-not-exist");
+    await waitFor(() => {
+      expect(document.title).toBe("ページが見つかりません - MotherBase");
+    });
+    expect(view.container.textContent).toContain("404");
+
+    // 既知ルートのハッシュは通常どおり該当ページを表示する
+    click(findLink(view.container, "概要へ戻る"));
+    await waitFor(() => {
       expect(view.container.querySelector("h1")?.textContent).toBe("概要");
     });
     expect(window.location.hash).toBe("#/overview");
-    await waitFor(() => {
-      expect(document.title).toBe("概要 - MotherBase");
-    });
 
-    window.location.hash = "#/still-unknown";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    // 別の未知ハッシュでも同様に 404 を表示する
+    window.history.replaceState(null, "", "/#/still-unknown");
+    const secondView = mount(() => (
+      <Shell
+        status={authenticatedStatus()}
+        clients={clients}
+        onRefreshAuth={async () => undefined}
+      />
+    ));
+
+    // Assert
     await waitFor(() => {
-      expect(window.location.hash).toBe("#/overview");
+      expect(secondView.container.querySelector("h1")?.textContent).toBe("ページが見つかりません");
     });
-    expect(view.container.querySelector("h1")?.textContent).toBe("概要");
+    expect(window.location.hash).toBe("#/still-unknown");
   });
 
   test("モバイルの閉じたサイドバーを不活性化し Escape で閉じる", async () => {
@@ -423,6 +446,9 @@ void describe("Shell", () => {
         onRefreshAuth={async () => undefined}
       />
     ));
+    await waitFor(() => {
+      expect(view.container.querySelector("#app-sidebar")).not.toBeNull();
+    });
     const aside = view.container.querySelector<HTMLElement>("#app-sidebar");
     expect(aside?.hasAttribute("inert")).toBe(true);
     expect(aside?.getAttribute("aria-hidden")).toBe("true");

@@ -20,7 +20,7 @@ import {
   selectBySelector,
 } from "./_dom.js";
 import { createFakeClients } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mountWithQueryClient } from "./_query.js";
 
 interface FakeTokenOptions {
   readonly id?: string;
@@ -84,7 +84,7 @@ void describe("TokensPage", () => {
     clients.auth.createAPIToken = createAPIToken;
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    const view = mount(() => <TokensPage clients={clients} />);
+    const view = mountWithQueryClient(() => <TokensPage clients={clients} />);
 
     // Act / Assert
     await waitFor(() => {
@@ -161,7 +161,7 @@ void describe("TokensPage", () => {
       }),
     );
     clients.auth.createAPIToken = createAPIToken;
-    const view = mount(() => <TokensPage clients={clients} />);
+    const view = mountWithQueryClient(() => <TokensPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("API トークンがまだありません");
     });
@@ -195,7 +195,7 @@ void describe("TokensPage", () => {
         create(ListAPITokensResponseSchema, { tokens: [fakeToken({ name: "recovered" })] }),
       );
     clients.auth.listAPITokens = listAPITokens;
-    const view = mount(() => <TokensPage clients={clients} />);
+    const view = mountWithQueryClient(() => <TokensPage clients={clients} />);
 
     // Act / Assert
     await waitFor(() => {
@@ -216,7 +216,7 @@ void describe("TokensPage", () => {
       .mockResolvedValueOnce(
         create(ListAPITokensResponseSchema, { tokens: [fakeToken({ name: "after-retry" })] }),
       );
-    const errorView = mount(() => <TokensPage clients={errorClients} />);
+    const errorView = mountWithQueryClient(() => <TokensPage clients={errorClients} />);
     await waitFor(() => {
       expect(errorView.container.textContent).toContain("(list failed)");
     });
@@ -253,7 +253,7 @@ void describe("TokensPage", () => {
       .mockRejectedValueOnce(new ConnectError("revoke failed", Code.FailedPrecondition))
       .mockResolvedValueOnce(create(RevokeAPITokenResponseSchema, {}));
     clients.auth.revokeAPIToken = revokeAPIToken;
-    const view = mount(() => <TokensPage clients={clients} />);
+    const view = mountWithQueryClient(() => <TokensPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("ci");
     });

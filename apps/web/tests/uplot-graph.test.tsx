@@ -14,6 +14,7 @@ import { CpuHistoryChart } from "../src/components/cpu-history-chart.js";
 import { OverviewPage } from "../src/screens/overview-page.js";
 import { waitFor } from "./_dom.js";
 import { fakeWorkload, createFakeClients } from "./_fake-clients.js";
+import { mountWithQueryClient } from "./_query.js";
 import { mount } from "./_render.js";
 
 // uPlot は Path2D に座標を追記して ctx.stroke(path) 等へ渡すだけのため、
@@ -220,7 +221,7 @@ void describe("uPlot グラフ", () => {
     clients.config.getConfig = vi.fn(async () => create(GetConfigResponseSchema, {}));
 
     // Act
-    const view = mount(() => <OverviewPage clients={clients} />);
+    const view = mountWithQueryClient(() => <OverviewPage clients={clients} />);
 
     // Assert
     await waitFor(() => {
