@@ -146,6 +146,7 @@ func (c *Collector) resolveProcRoot() string {
 		c.lastProcRootWarn = ""
 		return fallback
 	}
+	//nolint:gosec // MOTHERBASE_HOST_PROC_ROOT is operator-provided deployment configuration (same trust level as other MOTHERBASE_* env vars); used read-only for procfs stats.
 	info, err := os.Stat(envRoot)
 	if err == nil && info.IsDir() {
 		c.lastProcRootWarn = ""
