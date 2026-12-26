@@ -369,7 +369,6 @@ func assertIsolateNetworkPolicyEgressUsesTLS(t *testing.T, docs []map[string]any
 	t.Helper()
 	policy := tlsFindDoc(t, docs, "NetworkPolicy", "motherbase-isolate-runner")
 	foundTLS := false
-	foundPlaintext := false
 	for index := range tlsSliceNode(t, policy, "spec", "egress") {
 		rule := tlsMapNode(t, policy, "spec", "egress", index)
 		peers, ok := rule["to"].([]any)
@@ -386,8 +385,10 @@ func assertIsolateNetworkPolicyEgressUsesTLS(t *testing.T, docs []map[string]any
 		if !targetsControl {
 			continue
 		}
+		// No internal flow reaches the control plane over plaintext 8080
+		// (kubelet probes and the load balancer use ingress, not runner egress).
 		if tlsRuleMentionsPort(rule, 8080) {
-			foundPlaintext = true
+			t.Fatal("isolate-runner NetworkPolicy egress to control still allows the plaintext port 8080; runner traffic must use the internal TLS port only")
 		}
 		if tlsRuleMentionsPort(rule, tlsPort) {
 			foundTLS = true
@@ -395,9 +396,6 @@ func assertIsolateNetworkPolicyEgressUsesTLS(t *testing.T, docs []map[string]any
 	}
 	if !foundTLS {
 		t.Fatalf("isolate-runner NetworkPolicy egress to control does not allow the internal TLS port %d", tlsPort)
-	}
-	if !foundPlaintext {
-		t.Fatal("isolate-runner NetworkPolicy egress to control lost the TCP 8080 rule required alongside the TLS port")
 	}
 }
 
