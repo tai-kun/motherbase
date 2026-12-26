@@ -283,6 +283,80 @@ function validateGenericManifest(dir, violations, context) {
   return manifest;
 }
 
+function validateReadmeConsistency(componentDir, manifest, violations, context) {
+  const readmePath = join(componentDir, "README.md");
+
+  if (!existsSync(readmePath) || !lstatSync(readmePath).isFile()) {
+    violations.push(`${context}: README.md が存在しないため来歴を照合できません。`);
+    return;
+  }
+
+  const readme = readFileSync(readmePath, "utf8");
+
+  if (readme.trim() === "") {
+    violations.push(`${context}: README.md が空です。`);
+    return;
+  }
+
+  const expectedValues = [
+    ["version", manifest.version],
+    ["license.expression", manifest.license?.expression],
+  ];
+
+  if (isPlainObject(manifest.upstream)) {
+    expectedValues.push(
+      ["upstream.repository", manifest.upstream.repository],
+      ["upstream.tag", manifest.upstream.tag],
+      ["upstream.commit", manifest.upstream.commit],
+      ["upstream.buildDate", manifest.upstream.buildDate],
+    );
+  }
+
+  if (manifest.source !== undefined) {
+    expectedValues.push(["source", manifest.source]);
+  }
+
+  for (const [field, value] of expectedValues) {
+    if (isNonEmptyString(value) && !readme.includes(value)) {
+      violations.push(`${context}: README.md に ${field} の記載がありません: ${value}`);
+    }
+  }
+
+  const allowedVersionTokens = new Set();
+
+  if (isNonEmptyString(manifest.version)) {
+    allowedVersionTokens.add(manifest.version);
+  }
+
+  for (const entry of Array.isArray(manifest.toolchain) ? manifest.toolchain : []) {
+    if (
+      isPlainObject(entry) &&
+      isNonEmptyString(entry.version) &&
+      /^v\d+\.\d+\.\d+$/u.test(entry.version)
+    ) {
+      allowedVersionTokens.add(entry.version);
+    }
+  }
+
+  for (const entry of Array.isArray(manifest.headers) ? manifest.headers : []) {
+    if (
+      isPlainObject(entry) &&
+      isNonEmptyString(entry.version) &&
+      /^v\d+\.\d+\.\d+$/u.test(entry.version)
+    ) {
+      allowedVersionTokens.add(entry.version);
+    }
+  }
+
+  for (const match of readme.matchAll(/\bv\d+\.\d+\.\d+\b/gu)) {
+    if (!allowedVersionTokens.has(match[0])) {
+      violations.push(
+        `${context}: README.md のバージョン記載が ${PROVENANCE_JSON} と整合しません: ${match[0]}`,
+      );
+    }
+  }
+}
+
 function validateManifestSourceArtifacts(manifest, version, violations) {
   const artifacts = manifest.sourceArtifacts;
 
@@ -683,6 +757,7 @@ function validateSqliteVec(root, violations) {
     }
   }
 
+  validateReadmeConsistency(componentDir, manifest, violations, context);
   validateManifestSourceArtifacts(manifest, manifest.version, violations);
   validateManifestHeaders(manifest, violations);
   const toolchainVersions = validateManifestToolchain(manifest, violations);
@@ -895,7 +970,11 @@ function validateUnknownThirdPartyComponents(root, violations) {
 
     const dirContext = `third_party/${entry.name}`;
     const componentDir = join(thirdPartyDir, entry.name);
-    validateGenericManifest(componentDir, violations, dirContext);
+    const manifest = validateGenericManifest(componentDir, violations, dirContext);
+
+    if (isPlainObject(manifest)) {
+      validateReadmeConsistency(componentDir, manifest, violations, dirContext);
+    }
   }
 }
 
