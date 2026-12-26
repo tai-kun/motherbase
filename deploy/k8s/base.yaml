@@ -218,8 +218,6 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
     - ports:
-        - port: 8080
-          protocol: TCP
         - port: 8443
           protocol: TCP
       to:

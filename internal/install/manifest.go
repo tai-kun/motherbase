@@ -858,7 +858,7 @@ func isolateNetworkPolicyDoc(opts *Options) map[string]any {
 							"podSelector": podSelectorDoc("control"),
 						},
 					},
-					"ports": []map[string]any{networkPort("TCP", 8080), networkPort("TCP", internalTLSListenPort)},
+					"ports": []map[string]any{networkPort("TCP", internalTLSListenPort)},
 				},
 			},
 		},

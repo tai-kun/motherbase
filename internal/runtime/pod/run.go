@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,19 @@ import (
 )
 
 const defaultMaxPodArtifactBytes = int64(512 << 20)
+
+// systemCABundlePaths are candidate system root CA bundle files; the first
+// readable one is combined with the internal CA for SSL_CERT_FILE.
+var systemCABundlePaths = []string{
+	"/etc/ssl/certs/ca-certificates.crt",
+	"/etc/pki/tls/certs/ca-bundle.crt",
+	"/etc/ssl/cert.pem",
+}
+
+const (
+	sslCertFileEnvName      = "SSL_CERT_FILE"
+	nodeExtraCACertsEnvName = "NODE_EXTRA_CA_CERTS"
+)
 
 // Options configures a pod wrapper run.
 //
@@ -79,17 +93,18 @@ func (e *ExitError) Error() string {
 var ErrMemoryLimitExceeded = errors.New("memory limit exceeded")
 
 type runner struct {
-	opts          Options
-	logger        *slog.Logger
-	client        *http.Client
-	forwardClient *http.Client
-	boot          protocol.PodBootstrap
-	session       *bindingSession
-	artifactPath  string
-	ready         atomic.Bool
-	childExited   atomic.Bool
-	childAddr     string
-	appProxy      http.Handler
+	opts           Options
+	logger         *slog.Logger
+	client         *http.Client
+	forwardClient  *http.Client
+	boot           protocol.PodBootstrap
+	session        *bindingSession
+	artifactPath   string
+	combinedCAPath string
+	ready          atomic.Bool
+	childExited    atomic.Bool
+	childAddr      string
+	appProxy       http.Handler
 
 	proxySrv       *http.Server
 	proxyLn        net.Listener
@@ -145,6 +160,16 @@ func Run(ctx context.Context, opts Options) error {
 		forwardClient: &forwardClient,
 		boot:          boot,
 		artifactPath:  stagedArtifact,
+	}
+	if opts.ControlCAFile != "" {
+		bundlePath, bundleErr := writeCombinedCABundle(opts.ControlCAFile)
+		if bundleErr != nil {
+			return fmt.Errorf("pod: prepare combined CA bundle: %w", bundleErr)
+		}
+		defer func() {
+			_ = os.Remove(bundlePath)
+		}()
+		r.combinedCAPath = bundlePath
 	}
 	r.session = newPodBindingSession(r, &boot)
 	return r.run(ctx)
@@ -392,7 +417,7 @@ func (r *runner) run(ctx context.Context) error {
 	}
 
 	baseURL := "http://127.0.0.1:" + portString
-	envList, err := buildChildEnv(r.opts.Workload, &r.boot, baseURL, r.boot.CapabilityToken, childPort)
+	envList, err := buildChildEnv(r.opts.Workload, &r.boot, baseURL, r.boot.CapabilityToken, childPort, r.opts.ControlCAFile, r.combinedCAPath)
 	if err != nil {
 		return err
 	}
@@ -837,16 +862,12 @@ func freeTCPPort() (int, error) {
 	return strconv.Atoi(portString)
 }
 
-// controlCAPoolClient returns a client whose TLS transport trusts only the CA
-// bundle at caFile, preserving the given timeout.
+// controlCAPoolClient returns a client whose TLS transport trusts the system
+// roots plus the internal CA bundle at caFile, preserving the given timeout.
 func controlCAPoolClient(caFile string, timeout time.Duration) (*http.Client, error) {
-	caPEM, err := os.ReadFile(caFile) //nolint:gosec // CA path comes from the readOnly mounted Secret volume.
+	pool, err := systemPlusCACAPool(caFile)
 	if err != nil {
-		return nil, fmt.Errorf("read control CA file: %w", err)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(caPEM) {
-		return nil, fmt.Errorf("control CA file %s contains no PEM certificates", caFile)
+		return nil, err
 	}
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
@@ -855,6 +876,74 @@ func controlCAPoolClient(caFile string, timeout time.Duration) (*http.Client, er
 	tlsTransport := transport.Clone()
 	tlsTransport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12} //nolint:gosec // minimum TLS version is pinned explicitly
 	return &http.Client{Timeout: timeout, Transport: tlsTransport}, nil
+}
+
+// systemPlusCACAPool returns a pool with the system roots plus the PEM CA
+// certificates in caFile (additive: public CA verification is unaffected).
+func systemPlusCACAPool(caFile string) (*x509.CertPool, error) {
+	caPEM, err := os.ReadFile(caFile) //nolint:gosec // CA path comes from the readOnly mounted Secret volume.
+	if err != nil {
+		return nil, fmt.Errorf("read control CA file: %w", err)
+	}
+	if !pemIsCertificateBundle(caPEM) {
+		return nil, fmt.Errorf("control CA file %s contains no PEM certificates", caFile)
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	pool.AppendCertsFromPEM(caPEM)
+	return pool, nil
+}
+
+func pemIsCertificateBundle(data []byte) bool {
+	rest := data
+	found := false
+	for {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if block.Type == "CERTIFICATE" {
+			found = true
+		}
+	}
+	return found
+}
+
+// writeCombinedCABundle writes the system root CA bundle followed by the
+// internal CA to a single file and returns its path. Go children treat
+// SSL_CERT_FILE as a full system-root replacement, so the file must contain
+// both trust sets.
+func writeCombinedCABundle(caFile string) (string, error) {
+	caPEM, err := os.ReadFile(caFile) //nolint:gosec // CA path comes from the readOnly mounted Secret volume.
+	if err != nil {
+		return "", fmt.Errorf("read control CA file: %w", err)
+	}
+	if !pemIsCertificateBundle(caPEM) {
+		return "", fmt.Errorf("control CA file %s contains no PEM certificates", caFile)
+	}
+	var systemPEM []byte
+	for _, candidate := range systemCABundlePaths {
+		data, readErr := os.ReadFile(candidate) //nolint:gosec // Fixed system CA bundle paths.
+		if readErr == nil && len(data) > 0 {
+			systemPEM = data
+			break
+		}
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) && len(systemPEM) == 0 {
+			return "", fmt.Errorf("read system CA bundle %s: %w", candidate, readErr)
+		}
+	}
+	if len(systemPEM) == 0 {
+		return "", errors.New("no system CA bundle found (tried /etc/ssl/certs/ca-certificates.crt, /etc/pki/tls/certs/ca-bundle.crt, /etc/ssl/cert.pem)")
+	}
+	bundlePath := filepath.Join(os.TempDir(), "motherbase-ca-bundle.pem")
+	bundle := append(append([]byte{}, systemPEM...), caPEM...)
+	if err := os.WriteFile(bundlePath, bundle, 0o600); err != nil { //nolint:gosec // CA bundle contains no secrets; 0600 also satisfies gosec
+		return "", fmt.Errorf("write combined CA bundle: %w", err)
+	}
+	return bundlePath, nil
 }
 
 func fetchBootstrap(ctx context.Context, opts *Options) (protocol.PodBootstrap, error) {
@@ -882,7 +971,7 @@ func fetchBootstrap(ctx context.Context, opts *Options) (protocol.PodBootstrap, 
 	return boot, nil
 }
 
-func buildChildEnv(workload string, boot *protocol.PodBootstrap, baseURL, initialToken string, childPort int) ([]string, error) {
+func buildChildEnv(workload string, boot *protocol.PodBootstrap, baseURL, initialToken string, childPort int, controlCAFile, combinedCAPath string) ([]string, error) {
 	env := make(map[string]string)
 	for _, key := range []string{"PATH", "HOME", "TMPDIR"} {
 		if value, ok := os.LookupEnv(key); ok {
@@ -894,7 +983,8 @@ func buildChildEnv(workload string, boot *protocol.PodBootstrap, baseURL, initia
 			return nil, fmt.Errorf("pod: invalid secret name %q", key)
 		}
 		if key == "PATH" || key == "HOME" || key == "TMPDIR" || key == protocol.PodChildPortEnv ||
-			key == "MOTHERBASE_PORT" || strings.HasPrefix(key, "MOTHERBASE_") {
+			key == "MOTHERBASE_PORT" || strings.HasPrefix(key, "MOTHERBASE_") ||
+			key == sslCertFileEnvName || key == nodeExtraCACertsEnvName {
 			return nil, fmt.Errorf("pod: reserved secret name %q", key)
 		}
 		env[key] = value
@@ -904,6 +994,12 @@ func buildChildEnv(workload string, boot *protocol.PodBootstrap, baseURL, initia
 	env["MOTHERBASE_CAPABILITY_TOKEN"] = initialToken
 	env[protocol.PodChildPortEnv] = strconv.Itoa(childPort)
 	env["MOTHERBASE_PORT"] = strconv.Itoa(childPort)
+	if controlCAFile != "" {
+		// SSL_CERT_FILE replaces the Go system roots, so it must point at the
+		// combined system+internal bundle (both trust sets present).
+		env[sslCertFileEnvName] = combinedCAPath
+		env[nodeExtraCACertsEnvName] = controlCAFile
+	}
 	names := append([]string(nil), boot.BindingNames...)
 	sort.Strings(names)
 	for i, name := range names {
