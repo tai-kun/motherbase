@@ -51,3 +51,10 @@ export function appendHistory(history: readonly number[], value: number, maxPoin
 
   return [...history, Number.isFinite(value) ? value : 0].slice(-safeMax);
 }
+
+/** CPU 履歴を uPlot が扱う [x, y] の整列データへ変換します。 */
+export function historyChartData(values: readonly number[]): [number[], number[]] {
+  const xValues = values.map((_, index) => index);
+
+  return [xValues, [...values]];
+}

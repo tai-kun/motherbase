@@ -186,25 +186,25 @@
     {
       "name": "ui-sdk",
       "required": true,
-      "status": "not-adopted",
-      "dependency": "@ui-sdk/solid",
-      "import_evidence": null,
+      "status": "partial",
+      "dependency": ["@ui-sdk/core", "@ui-sdk/solid"],
+      "import_evidence": ["apps/web/src/index.tsx", "apps/web/package.json"],
       "approval_required": true,
-      "notes": "The specified UI behavior library is absent; components/ui.tsx is custom. Adoption or a user-approved tech_stack revision is required."
+      "notes": "@ui-sdk/core and @ui-sdk/solid 0.1.0-beta.26 are adopted via pnpm catalog; layer.css is imported in apps/web/src/index.tsx and optimizeDeps excludes @ui-sdk/core. Component migration to ui-sdk behaviors continues in later Stage 5 work; approval_required remains until Stage 6."
     },
     {
       "name": "Adobe Spectrum 2",
       "required": true,
-      "status": "not-adopted",
-      "dependency": "@adobe/spectrum-css",
-      "import_evidence": null,
+      "status": "implemented",
+      "dependency": "@spectrum-css/tokens",
+      "import_evidence": ["apps/web/src/index.tsx", "apps/web/src/global.css"],
       "approval_required": true,
-      "notes": "No Spectrum 2 packages/tokens are present; global.css uses hand-written CSS variables. Requires adoption or a user-approved tech_stack revision."
+      "notes": "@spectrum-css/tokens 16.0.2 CSS (global/light/dark/medium) is imported via the Vite pipeline and existing CSS variables in global.css map to Spectrum 2 tokens; light/dark are driven by prefers-color-scheme theme classes. Component-level Spectrum styling continues in later Stage 5 work; approval_required remains until Stage 6."
     },
     {
       "name": "TanStack Solid group",
       "required": true,
-      "status": "not-adopted",
+      "status": "partial",
       "dependency": [
         "@tanstack/solid-router",
         "@tanstack/solid-query",
@@ -217,9 +217,9 @@
         "@tanstack/solid-store",
         "@tanstack/solid-devtools"
       ],
-      "import_evidence": null,
+      "import_evidence": ["apps/web/package.json", "pnpm-workspace.yaml"],
       "approval_required": true,
-      "notes": "All TanStack Solid packages are absent; custom hash routing/signals/tables/forms in apps/web/src/_routing.ts and related files. Requires adoption or a user-approved tech_stack revision."
+      "notes": "All TanStack Solid packages are adopted via the pnpm catalog (solid-router 2.0.0-rc.12, solid-query 6.0.0-rc.7, table 9.3.8, virtual 3.14.4, form 2.0.0-alpha.4, store 1.0.0-alpha.0, db 1.0.0-rc.1.10, hotkeys 1.1.0, pacer 0.25.0, devtools 0.9.2) and installed in apps/web/package.json. Runtime migration to Router/Query/Table/etc. follows in Stage 5b-5d; approval_required remains until Stage 6."
     },
     {
       "name": "@connectrpc/connect-web",
@@ -257,11 +257,14 @@
     {
       "name": "uPlot (@dschz/solid-uplot)",
       "required": true,
-      "status": "not-adopted",
+      "status": "implemented",
       "dependency": ["uplot", "@dschz/solid-uplot"],
-      "import_evidence": null,
+      "import_evidence": [
+        "apps/web/src/components/cpu-history-chart.tsx",
+        "apps/web/src/screens/overview-page.tsx"
+      ],
       "approval_required": true,
-      "notes": "The specified metrics library is absent; overview-page.tsx uses a custom SVG sparkline from _metrics.ts. Requires adoption or a user-approved tech_stack revision."
+      "notes": "@dschz/solid-uplot 1.4.1 with uplot 1.6.32 replaces the custom SVG CPU history chart in overview-page.tsx and renders the real _metrics.ts history. approval_required remains until Stage 6."
     }
   ]
 }

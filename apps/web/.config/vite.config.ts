@@ -35,5 +35,8 @@ export default defineConfig(
       },
     },
     plugins: solidPlugin() as PluginOption[],
+    optimizeDeps: {
+      exclude: ["@ui-sdk/core"],
+    },
   }),
 );

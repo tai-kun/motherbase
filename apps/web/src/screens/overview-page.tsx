@@ -18,9 +18,10 @@ import {
   formatTimestamp,
 } from "../_format.js";
 import { runtimeLabel, visibilityLabel, workloadStatusInfo } from "../_labels.js";
-import { appendHistory, sparklinePoints, sparklineAreaPoints } from "../_metrics.js";
+import { appendHistory } from "../_metrics.js";
 import { routeToHash } from "../_routing.js";
 import { summarizeWorkloads, workloadStatusLabel } from "../_workloads.js";
+import { CpuHistoryChart } from "../components/cpu-history-chart.js";
 import { Badge, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
@@ -165,8 +166,6 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
     return current === null ? 0 : percentOf(current.diskUsedBytes, current.diskTotalBytes);
   });
   const workloadSummaries = createMemo(() => summarizeWorkloads(workloads() ?? []));
-  const linePoints = createMemo(() => sparklinePoints(history()));
-  const areaPoints = createMemo(() => sparklineAreaPoints(history()));
 
   return (
     <div class={shared["page"]}>
@@ -245,16 +244,7 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
                         percent={cpuPercent()}
                       />
                       <div class={styles["sparklineWrap"]}>
-                        <svg
-                          role="img"
-                          class={styles["sparkline"]}
-                          viewBox="0 0 240 56"
-                          preserveAspectRatio="none"
-                          aria-label="CPU 使用率の推移"
-                        >
-                          <polygon class={styles["sparkArea"]} points={areaPoints()} />
-                          <polyline class={styles["sparkLine"]} points={linePoints()} />
-                        </svg>
+                        <CpuHistoryChart values={history()} />
                         <span class={styles["sparkCaption"]}>直近 {history().length} サンプル</span>
                       </div>
                     </div>

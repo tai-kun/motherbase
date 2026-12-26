@@ -144,26 +144,6 @@
   margin-top: auto;
 }
 
-.sparkline {
-  width: 100%;
-  height: 56px;
-  overflow: visible;
-}
-
-.sparkLine {
-  fill: none;
-  stroke: var(--color-chart-line);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.sparkArea {
-  fill: var(--color-chart-fill);
-  stroke: none;
-}
-
 .sparkCaption {
   color: var(--color-text-muted);
   font-size: 11px;
