@@ -23,7 +23,15 @@ import {
   logsHistoryQueryOptions,
 } from "../_queries.js";
 import type { LogsHistoryFilters } from "../_queries.js";
-import { Badge, Banner, EmptyState, LoadingState } from "../components/ui.js";
+import {
+  Badge,
+  Input,
+  Banner,
+  Button,
+  Select,
+  EmptyState,
+  LoadingState,
+} from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 import styles from "./logs-page.module.css";
@@ -31,6 +39,33 @@ import styles from "./logs-page.module.css";
 export interface LogsPageProps {
   readonly clients: MotherbaseClients;
 }
+
+const LEVEL_FILTER_OPTIONS = [
+  {
+    label: "すべて",
+    value: "",
+  },
+  {
+    label: "DEBUG",
+    value: "debug",
+  },
+  {
+    label: "INFO",
+    value: "info",
+  },
+  {
+    label: "WARN",
+    value: "warn",
+  },
+  {
+    label: "ERROR",
+    value: "error",
+  },
+  {
+    label: "FATAL",
+    value: "fatal",
+  },
+] as const;
 
 /** 構造化ログの検索・ライブ追尾を行う画面です。 */
 export function LogsPage(props: LogsPageProps): JSX.Element {
@@ -40,6 +75,16 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
 
     return workloads === null ? [] : workloads.map((workload) => workload.name);
   });
+  const workloadFilterOptions = createMemo(() => [
+    {
+      label: "すべて",
+      value: "",
+    },
+    ...workloadOptions().map((name) => ({
+      label: name,
+      value: name,
+    })),
+  ]);
   const [workloadInput, setWorkloadInput] = createSignal("");
   const [levelInput, setLevelInput] = createSignal("");
   const [queryInput, setQueryInput] = createSignal("");
@@ -306,77 +351,43 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
         </div>
         <div class={shared["cardBody"]}>
           <div class={shared["toolbar"]}>
-            <div class={shared["field"]}>
-              <label for="log-workload" class={shared["fieldLabel"]}>
-                ワークロード
-              </label>
-              <select
-                id="log-workload"
-                class={shared["select"]}
-                value={workloadInput()}
-                onChange={(event) => setWorkloadInput(event.currentTarget.value)}
-              >
-                <option value="">すべて</option>
-                <For each={workloadOptions()}>{(name) => <option value={name}>{name}</option>}</For>
-              </select>
-            </div>
-            <div class={shared["field"]}>
-              <label for="log-level" class={shared["fieldLabel"]}>
-                レベル
-              </label>
-              <select
-                id="log-level"
-                class={shared["select"]}
-                value={levelInput()}
-                onChange={(event) => setLevelInput(event.currentTarget.value)}
-              >
-                <option value="">すべて</option>
-                <option value="debug">DEBUG</option>
-                <option value="info">INFO</option>
-                <option value="warn">WARN</option>
-                <option value="error">ERROR</option>
-                <option value="fatal">FATAL</option>
-              </select>
-            </div>
-            <div class={shared["field"]}>
-              <label for="log-query" class={shared["fieldLabel"]}>
-                検索クエリ
-              </label>
-              <input
-                id="log-query"
-                name="query"
-                type="search"
-                class={shared["input"]}
-                value={queryInput()}
-                placeholder="メッセージや属性を検索"
-                onInput={(event) => setQueryInput(event.currentTarget.value)}
-              />
-            </div>
+            <Select
+              id="log-workload"
+              label="ワークロード"
+              value={workloadInput()}
+              options={workloadFilterOptions()}
+              onValueChange={setWorkloadInput}
+            />
+            <Select
+              id="log-level"
+              label="レベル"
+              value={levelInput()}
+              options={LEVEL_FILTER_OPTIONS}
+              onValueChange={setLevelInput}
+            />
+            <Input
+              id="log-query"
+              name="query"
+              type="search"
+              label="検索クエリ"
+              value={queryInput()}
+              placeholder="メッセージや属性を検索"
+              onValueChange={setQueryInput}
+            />
             <div class={styles["actions"]}>
-              <button
-                type="button"
-                class={shared["button"]}
-                disabled={historyLoading()}
-                onClick={() => handleApplyFilters()}
-              >
+              <Button disabled={historyLoading()} onClick={() => handleApplyFilters()}>
                 {historyLoading() ? "取得中…" : "履歴を取得"}
-              </button>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonPrimary"]]}
+              </Button>
+              <Button
+                variant="primary"
                 disabled={liveBusy()}
                 onClick={() => void handleToggleLive()}
               >
                 {liveMode() === "off" ? "ライブ開始" : "ライブ停止"}
-              </button>
-              <button
-                type="button"
-                class={shared["button"]}
-                disabled={liveMode() === "off"}
-                onClick={() => handlePauseResume()}
-              >
+              </Button>
+              <Button disabled={liveMode() === "off"} onClick={() => handlePauseResume()}>
                 {liveMode() === "paused" ? "再開" : "一時停止"}
-              </button>
+              </Button>
             </div>
           </div>
           <Show when={streamStatus().state === "retrying" && liveMode() === "streaming"}>
@@ -407,9 +418,8 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
               {lastSeenId().toString()}）
             </p>
           </div>
-          <button
-            type="button"
-            class={[shared["button"], shared["buttonSmall"]]}
+          <Button
+            size="small"
             disabled={entries().length === 0}
             onClick={() => {
               setEntries([]);
@@ -417,7 +427,7 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
             }}
           >
             バッファーをクリア
-          </button>
+          </Button>
         </div>
         <div class={[shared["cardBody"], shared["cardBodyFlush"]]}>
           <Show when={historyLoading() && entries().length === 0}>
@@ -467,14 +477,14 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
                         </span>
                         <span class={styles["logId"]}>#{entryId}</span>
                         <Show when={attrs !== ""}>
-                          <button
-                            type="button"
+                          <Button
                             class={styles["attrsToggle"]}
+                            variant="plain"
                             onClick={() => toggleAttrs(entryId)}
                             aria-expanded={isExpanded() ? "true" : "false"}
                           >
                             {isExpanded() ? "属性を隠す" : "属性を表示"}
-                          </button>
+                          </Button>
                         </Show>
                       </div>
                       <p class={styles["logMessage"]}>{entry.message}</p>

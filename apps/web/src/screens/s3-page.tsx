@@ -13,7 +13,16 @@ import {
   s3BucketsQueryOptions,
   s3ObjectsQueryOptions,
 } from "../_queries.js";
-import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
+import {
+  Badge,
+  Input,
+  Modal,
+  Banner,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 import styles from "./s3-page.module.css";
@@ -40,6 +49,12 @@ interface Notice {
 }
 
 const SIGNED_URL_EXPIRES_SECONDS = 300n;
+
+function bucketItemClass(selected: boolean): string {
+  return selected
+    ? `${styles["bucketItem"] ?? ""} ${styles["bucketItemSelected"] ?? ""}`.trim()
+    : (styles["bucketItem"] ?? "");
+}
 
 function resetFileInput(input: HTMLInputElement | undefined): void {
   if (input !== undefined) {
@@ -350,14 +365,9 @@ export function S3Page(props: S3PageProps): JSX.Element {
           </p>
         </div>
         <div class={shared["pageActions"]}>
-          <button
-            type="button"
-            class={shared["button"]}
-            disabled={bucketsLoading()}
-            onClick={() => void refreshBuckets()}
-          >
+          <Button disabled={bucketsLoading()} onClick={() => void refreshBuckets()}>
             {bucketsLoading() ? "更新中…" : "更新"}
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -429,14 +439,9 @@ export function S3Page(props: S3PageProps): JSX.Element {
                   <For each={buckets() ?? []}>
                     {(bucket) => (
                       <li>
-                        <button
-                          type="button"
-                          class={[
-                            styles["bucketItem"],
-                            selectedBucket() === bucket.name
-                              ? styles["bucketItemSelected"]
-                              : undefined,
-                          ]}
+                        <Button
+                          class={bucketItemClass(selectedBucket() === bucket.name)}
+                          variant="plain"
                           onClick={() => selectBucket(bucket)}
                           aria-pressed={selectedBucket() === bucket.name ? "true" : "false"}
                         >
@@ -445,7 +450,7 @@ export function S3Page(props: S3PageProps): JSX.Element {
                             {bucket.objectCount.toString()} オブジェクト・
                             {formatBytes(bucket.sizeBytes)}
                           </span>
-                        </button>
+                        </Button>
                       </li>
                     )}
                   </For>
@@ -472,28 +477,18 @@ export function S3Page(props: S3PageProps): JSX.Element {
                       </div>
                       <div class={shared["cardBody"]}>
                         <div class={shared["toolbar"]}>
-                          <div class={shared["field"]}>
-                            <label for="s3-prefix" class={shared["fieldLabel"]}>
-                              プレフィックス
-                            </label>
-                            <input
-                              id="s3-prefix"
-                              type="text"
-                              class={shared["input"]}
-                              value={prefixInput()}
-                              placeholder="例: logs/2026/"
-                              onInput={(event) => setPrefixInput(event.currentTarget.value)}
-                            />
-                          </div>
+                          <Input
+                            id="s3-prefix"
+                            type="text"
+                            label="プレフィックス"
+                            value={prefixInput()}
+                            placeholder="例: logs/2026/"
+                            onValueChange={setPrefixInput}
+                          />
                           <div class={shared["pageActions"]}>
-                            <button
-                              type="button"
-                              class={shared["button"]}
-                              disabled={objectsLoading()}
-                              onClick={() => refreshObjects()}
-                            >
+                            <Button disabled={objectsLoading()} onClick={() => refreshObjects()}>
                               {objectsLoading() ? "取得中…" : "一覧を更新"}
-                            </button>
+                            </Button>
                           </div>
                         </div>
 
@@ -550,27 +545,22 @@ export function S3Page(props: S3PageProps): JSX.Element {
                                           </td>
                                           <td>
                                             <div class={styles["rowActions"]}>
-                                              <button
-                                                type="button"
-                                                class={[shared["button"], shared["buttonSmall"]]}
+                                              <Button
+                                                size="small"
                                                 disabled={signedBusyKey() !== null}
                                                 onClick={() => void handleSignedUrl(object)}
                                               >
                                                 {signedBusyKey() === object.key
                                                   ? "生成中…"
                                                   : "署名 URL"}
-                                              </button>
-                                              <button
-                                                type="button"
-                                                class={[
-                                                  shared["button"],
-                                                  shared["buttonDanger"],
-                                                  shared["buttonSmall"],
-                                                ]}
+                                              </Button>
+                                              <Button
+                                                size="small"
+                                                variant="danger"
                                                 onClick={() => openDelete(object)}
                                               >
                                                 削除…
-                                              </button>
+                                              </Button>
                                             </div>
                                           </td>
                                         </tr>
@@ -588,13 +578,9 @@ export function S3Page(props: S3PageProps): JSX.Element {
                             <div class={styles["signedPanel"]}>
                               <div class={styles["signedHeader"]}>
                                 <strong>署名 URL</strong>
-                                <button
-                                  type="button"
-                                  class={[shared["button"], shared["buttonSmall"]]}
-                                  onClick={() => setSignedUrl(null)}
-                                >
+                                <Button size="small" onClick={() => setSignedUrl(null)}>
                                   閉じる
-                                </button>
+                                </Button>
                               </div>
                               <p class={shared["muted"]}>
                                 {current().bucket} / {current().key}・有効期限{" "}
@@ -632,56 +618,44 @@ export function S3Page(props: S3PageProps): JSX.Element {
                           </Banner>
                         </Show>
                         <div class={shared["toolbar"]}>
-                          <div class={shared["field"]}>
-                            <label for="s3-upload-key" class={shared["fieldLabel"]}>
-                              キー
-                            </label>
-                            <input
-                              id="s3-upload-key"
-                              type="text"
-                              class={shared["input"]}
-                              value={uploadKey()}
-                              placeholder="例: notes/hello.txt"
-                              onInput={(event) => setUploadKey(event.currentTarget.value)}
-                            />
-                          </div>
-                          <div class={shared["field"]}>
-                            <label for="s3-upload-type" class={shared["fieldLabel"]}>
-                              コンテンツタイプ（任意）
-                            </label>
-                            <input
-                              id="s3-upload-type"
-                              type="text"
-                              class={shared["input"]}
-                              value={uploadContentType()}
-                              placeholder="text/plain"
-                              onInput={(event) => setUploadContentType(event.currentTarget.value)}
-                            />
-                          </div>
+                          <Input
+                            id="s3-upload-key"
+                            type="text"
+                            label="キー"
+                            value={uploadKey()}
+                            placeholder="例: notes/hello.txt"
+                            onValueChange={setUploadKey}
+                          />
+                          <Input
+                            id="s3-upload-type"
+                            type="text"
+                            label="コンテンツタイプ（任意）"
+                            value={uploadContentType()}
+                            placeholder="text/plain"
+                            onValueChange={setUploadContentType}
+                          />
                         </div>
                         <div class={styles["uploadGrid"]}>
-                          <div class={shared["field"]}>
-                            <label for="s3-upload-text" class={shared["fieldLabel"]}>
+                          <div class={styles["field"]}>
+                            <label for="s3-upload-text" class={styles["fieldLabel"]}>
                               テキスト内容
                             </label>
                             <textarea
                               id="s3-upload-text"
                               rows={4}
-                              class={shared["textarea"]}
+                              class={styles["textarea"]}
                               value={uploadText()}
                               placeholder="アップロードするテキスト"
                               onInput={(event) => setUploadText(event.currentTarget.value)}
                             />
                           </div>
-                          <div class={shared["field"]}>
-                            <label for="s3-upload-file" class={shared["fieldLabel"]}>
-                              ファイル（小さいファイルのみ）
-                            </label>
-                            <input
+                          <div class={styles["fileField"]}>
+                            <Input
                               id="s3-upload-file"
                               ref={fileInput.assign}
                               type="file"
-                              class={styles["fileInput"]}
+                              label="ファイル（小さいファイルのみ）"
+                              fieldClass={styles["nestedField"]}
                               onChange={(event) => handleFileChange(event)}
                             />
                             <Show when={selectedFile()}>
@@ -692,28 +666,26 @@ export function S3Page(props: S3PageProps): JSX.Element {
                               )}
                             </Show>
                             <Show when={selectedFile() !== null}>
-                              <button
-                                type="button"
-                                class={[shared["button"], shared["buttonSmall"]]}
+                              <Button
+                                size="small"
                                 onClick={() => {
                                   setSelectedFile(null);
                                   resetFileInput(fileInput.value);
                                 }}
                               >
                                 ファイル選択解除
-                              </button>
+                              </Button>
                             </Show>
                           </div>
                         </div>
                         <div class={shared["pageActions"]}>
-                          <button
-                            type="button"
-                            class={[shared["button"], shared["buttonPrimary"]]}
+                          <Button
+                            variant="primary"
                             disabled={uploadBusy()}
                             onClick={() => void handleUpload()}
                           >
                             {uploadBusy() ? "アップロード中…" : "アップロード"}
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     </section>
@@ -732,22 +704,16 @@ export function S3Page(props: S3PageProps): JSX.Element {
             title="オブジェクトの削除"
             footer={
               <>
-                <button
-                  type="button"
-                  class={shared["button"]}
-                  disabled={deleteBusy()}
-                  onClick={() => setDeleteTarget(null)}
-                >
+                <Button disabled={deleteBusy()} onClick={() => setDeleteTarget(null)}>
                   キャンセル
-                </button>
-                <button
-                  type="button"
-                  class={[shared["button"], shared["buttonDanger"]]}
+                </Button>
+                <Button
+                  variant="danger"
                   disabled={deleteBusy()}
                   onClick={() => void handleDelete()}
                 >
                   {deleteBusy() ? "削除中…" : "削除する"}
-                </button>
+                </Button>
               </>
             }
             onClose={() => {

@@ -24,7 +24,15 @@ import {
   buildTablePreviewSql,
 } from "../_sqlite.js";
 import { CodeEditor } from "../components/code-editor.js";
-import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
+import {
+  Badge,
+  Modal,
+  Banner,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 import styles from "./sqlite-page.module.css";
@@ -46,6 +54,12 @@ interface PageNotice {
 
 const QUERY_MAX_ROWS = 500;
 const SQLITE_EXTENSIONS = "fts5, sqlite-vec（常時有効・読み取り専用）";
+
+function databaseItemClass(selected: boolean): string {
+  return selected
+    ? `${styles["dbItem"] ?? ""} ${styles["dbItemSelected"] ?? ""}`.trim()
+    : (styles["dbItem"] ?? "");
+}
 
 /** SQLite データベースの参照・クエリ・Exec・削除を行う画面です。 */
 export function SqlitePage(props: SqlitePageProps): JSX.Element {
@@ -311,14 +325,9 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
           </p>
         </div>
         <div class={shared["pageActions"]}>
-          <button
-            type="button"
-            class={shared["button"]}
-            disabled={loading()}
-            onClick={() => void refreshDatabases()}
-          >
+          <Button disabled={loading()} onClick={() => void refreshDatabases()}>
             {loading() ? "更新中…" : "更新"}
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -385,12 +394,9 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                   <For each={databases() ?? []}>
                     {(database) => (
                       <li>
-                        <button
-                          type="button"
-                          class={[
-                            styles["dbItem"],
-                            selectedName() === database.name ? styles["dbItemSelected"] : undefined,
-                          ]}
+                        <Button
+                          class={databaseItemClass(selectedName() === database.name)}
+                          variant="plain"
                           onClick={() => handleSelectDatabase(database)}
                           aria-pressed={selectedName() === database.name ? "true" : "false"}
                         >
@@ -406,7 +412,7 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                               {database.deletionProtection ? "削除保護" : "削除保護なし"}
                             </Badge>
                           </span>
-                        </button>
+                        </Button>
                       </li>
                     )}
                   </For>
@@ -425,19 +431,18 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                         </h2>
                         <p class={shared["cardSubtitle"]}>データベースの詳細</p>
                       </div>
-                      <button
-                        type="button"
-                        class={[shared["button"], shared["buttonDanger"]]}
+                      <Button
                         title={
                           database().deletionProtection
                             ? "削除保護が有効なため削除できません"
                             : "データベースを削除"
                         }
+                        variant="danger"
                         disabled={database().deletionProtection}
                         onClick={() => openDelete(database())}
                       >
                         データベースを削除…
-                      </button>
+                      </Button>
                     </div>
                     <div class={shared["cardBody"]}>
                       <Show when={database().deletionProtection}>
@@ -493,14 +498,13 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                     </p>
                   </div>
                   <Show when={selectedName()}>
-                    <button
-                      type="button"
-                      class={[shared["button"], shared["buttonSmall"]]}
+                    <Button
+                      size="small"
                       disabled={tablesLoading()}
                       onClick={() => void tablesQuery.refetch()}
                     >
                       再読み込み
-                    </button>
+                    </Button>
                   </Show>
                 </div>
                 <div class={shared["cardBody"]}>
@@ -531,14 +535,14 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                         <div class={styles["tableChips"]}>
                           <For each={tables() ?? []}>
                             {(table) => (
-                              <button
-                                type="button"
+                              <Button
                                 class={styles["tableChip"]}
+                                variant="plain"
                                 onClick={() => handleTableSelect(table)}
                               >
                                 <span class={styles["tableChipName"]}>{table.name}</span>
                                 <span class={styles["tableChipType"]}>{table.type || "table"}</span>
-                              </button>
+                              </Button>
                             )}
                           </For>
                         </div>
@@ -569,22 +573,20 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                     onChange={(value) => setSql(value)}
                   />
                   <div class={styles["editorActions"]}>
-                    <button
-                      type="button"
-                      class={[shared["button"], shared["buttonPrimary"]]}
+                    <Button
+                      variant="primary"
                       disabled={busy() !== null || selectedName() === null}
                       onClick={() => void runQuery()}
                     >
                       {busy() === "query" ? "実行中…" : "Query 実行"}
-                    </button>
-                    <button
-                      type="button"
-                      class={[shared["button"], shared["buttonDanger"]]}
+                    </Button>
+                    <Button
+                      variant="danger"
                       disabled={busy() !== null || selectedName() === null}
                       onClick={() => handleExec()}
                     >
                       {busy() === "exec" ? "実行中…" : "Exec 実行"}
-                    </button>
+                    </Button>
                     <span class={shared["muted"]}>
                       破壊的な Exec は確認ダイアログを表示します。
                     </span>
@@ -680,22 +682,16 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
             title="破壊的な書き込みの確認"
             footer={
               <>
-                <button
-                  type="button"
-                  class={shared["button"]}
-                  disabled={busy() !== null}
-                  onClick={() => setConfirmExec(null)}
-                >
+                <Button disabled={busy() !== null} onClick={() => setConfirmExec(null)}>
                   キャンセル
-                </button>
-                <button
-                  type="button"
-                  class={[shared["button"], shared["buttonDanger"]]}
+                </Button>
+                <Button
+                  variant="danger"
                   disabled={busy() !== null}
                   onClick={() => void executeWrite(confirm().database, confirm().sql)}
                 >
                   {busy() === "exec" ? "実行中…" : "Exec を実行"}
-                </button>
+                </Button>
               </>
             }
             onClose={() => {
@@ -720,22 +716,16 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
             title="データベースの削除"
             footer={
               <>
-                <button
-                  type="button"
-                  class={shared["button"]}
-                  disabled={deleteBusy()}
-                  onClick={() => setDeleteTarget(null)}
-                >
+                <Button disabled={deleteBusy()} onClick={() => setDeleteTarget(null)}>
                   キャンセル
-                </button>
-                <button
-                  type="button"
-                  class={[shared["button"], shared["buttonDanger"]]}
+                </Button>
+                <Button
+                  variant="danger"
                   disabled={deleteBusy() || target().deletionProtection}
                   onClick={() => void handleDeleteDatabase()}
                 >
                   {deleteBusy() ? "削除中…" : "削除する"}
-                </button>
+                </Button>
               </>
             }
             onClose={() => {
