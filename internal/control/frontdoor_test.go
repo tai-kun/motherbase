@@ -345,7 +345,7 @@ workloads:
 			if tt.chunked {
 				bodyHeaders = "Transfer-Encoding: chunked\r\n"
 			}
-			req := "POST " + uploadPath + " HTTP/1.1\r\nHost: example.test\r\nContent-Type: application/proto\r\n" +
+			req := "POST " + uploadPath + " HTTP/1.1\r\nHost: " + adminHostTestHost + "\r\nContent-Type: application/proto\r\n" +
 				authLine + bodyHeaders + "Connection: close\r\n\r\n"
 
 			// Act: send only headers, no body bytes. Early authorization must reply without decoding/waiting.
@@ -365,7 +365,7 @@ workloads:
 	}
 
 	// Act: anonymous ListArtifacts with oversized body also rejected before decode
-	req := "POST /motherbase.v1.ArtifactService/ListArtifacts HTTP/1.1\r\nHost: example.test\r\nContent-Type: application/proto\r\nContent-Length: " +
+	req := "POST /motherbase.v1.ArtifactService/ListArtifacts HTTP/1.1\r\nHost: " + adminHostTestHost + "\r\nContent-Type: application/proto\r\nContent-Length: " +
 		strconv.Itoa(oversizedContentLength) + "\r\nConnection: close\r\n\r\n"
 	status, _, body := rawTCPRequest(t, addr, http.MethodPost, req)
 	if status != http.StatusUnauthorized || !strings.Contains(string(body), "unauthenticated") {
