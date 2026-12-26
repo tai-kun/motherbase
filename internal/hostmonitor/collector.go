@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,6 +35,11 @@ type Metrics struct {
 	CollectedAt      string
 }
 
+const (
+	hostProcRootEnv = "MOTHERBASE_HOST_PROC_ROOT"
+	defaultProcRoot = "/proc"
+)
+
 // Options configures a Collector. Zero values use system defaults.
 type Options struct {
 	ProcRoot string
@@ -43,9 +49,10 @@ type Options struct {
 
 // Collector samples host metrics while retaining previous CPU counters.
 type Collector struct {
-	procRoot string
-	diskPath string
-	now      func() time.Time
+	procRoot         string
+	diskPath         string
+	now              func() time.Time
+	lastProcRootWarn string
 
 	mu          sync.Mutex
 	havePrevCPU bool
@@ -55,9 +62,6 @@ type Collector struct {
 
 // New creates a Collector applying default options.
 func New(opts Options) *Collector {
-	if opts.ProcRoot == "" {
-		opts.ProcRoot = "/proc"
-	}
 	if opts.DiskPath == "" {
 		opts.DiskPath = "."
 	}
@@ -86,19 +90,20 @@ func (c *Collector) Sample(ctx context.Context) (Metrics, error) {
 		return Metrics{}, err
 	}
 
-	total, idle, err := readCPUStat(filepath.Join(c.procRoot, "stat"))
+	procRoot := c.resolveProcRoot()
+	total, idle, err := readCPUStat(filepath.Join(procRoot, "stat"))
 	if err != nil {
 		return Metrics{}, err
 	}
-	memTotal, memUsed, err := readMemInfo(filepath.Join(c.procRoot, "meminfo"))
+	memTotal, memUsed, err := readMemInfo(filepath.Join(procRoot, "meminfo"))
 	if err != nil {
 		return Metrics{}, err
 	}
-	load1, load5, load15, err := readLoadAvg(filepath.Join(c.procRoot, "loadavg"))
+	load1, load5, load15, err := readLoadAvg(filepath.Join(procRoot, "loadavg"))
 	if err != nil {
 		return Metrics{}, err
 	}
-	uptime, err := readUptime(filepath.Join(c.procRoot, "uptime"))
+	uptime, err := readUptime(filepath.Join(procRoot, "uptime"))
 	if err != nil {
 		return Metrics{}, err
 	}
@@ -129,6 +134,39 @@ func (c *Collector) Sample(ctx context.Context) (Metrics, error) {
 		Hostname:         hostname,
 		CollectedAt:      c.now().UTC().Format(time.RFC3339Nano),
 	}, nil
+}
+
+func (c *Collector) resolveProcRoot() string {
+	fallback := c.procRoot
+	if fallback == "" {
+		fallback = defaultProcRoot
+	}
+	envRoot := strings.TrimSpace(os.Getenv(hostProcRootEnv))
+	if envRoot == "" {
+		c.lastProcRootWarn = ""
+		return fallback
+	}
+	info, err := os.Stat(envRoot)
+	if err == nil && info.IsDir() {
+		c.lastProcRootWarn = ""
+		return envRoot
+	}
+	reason := "not a directory"
+	if err != nil {
+		reason = err.Error()
+	}
+	warnKey := envRoot + "\x00" + reason + "\x00" + fallback
+	if c.lastProcRootWarn != warnKey {
+		c.lastProcRootWarn = warnKey
+		slog.Default().Warn(
+			"hostmonitor: host proc root unavailable; using fallback",
+			"env", hostProcRootEnv,
+			"path", envRoot,
+			"fallback", fallback,
+			"reason", reason,
+		)
+	}
+	return fallback
 }
 
 func (c *Collector) cpuPercent(total, idle uint64) float64 {
