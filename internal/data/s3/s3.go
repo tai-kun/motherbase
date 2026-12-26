@@ -81,6 +81,8 @@ type Service struct {
 	usageInitialized bool
 	bucketUsage      map[string]int64
 	totalUsage       int64
+	purgeMu          sync.Mutex
+	purgedBuckets    map[string]*configspec.Spec
 	mu               sync.RWMutex
 }
 
@@ -207,7 +209,7 @@ func (s *Service) currentSpec() *configspec.Spec {
 	return spec
 }
 
-func (s *Service) bucketExists(name string) bool {
+func (s *Service) bucketDeclared(name string) bool {
 	if !safeBucketName(name) {
 		return false
 	}
@@ -217,6 +219,44 @@ func (s *Service) bucketExists(name string) bool {
 	}
 	_, ok := spec.Buckets[name]
 	return ok
+}
+
+func (s *Service) bucketPurged(name string) bool {
+	spec := s.currentSpec()
+	s.purgeMu.Lock()
+	defer s.purgeMu.Unlock()
+	purgedSpec, ok := s.purgedBuckets[name]
+	if !ok {
+		return false
+	}
+	if purgedSpec != spec {
+		delete(s.purgedBuckets, name)
+		return false
+	}
+	return true
+}
+
+func (s *Service) markBucketPurged(name string) {
+	spec := s.currentSpec()
+	s.purgeMu.Lock()
+	defer s.purgeMu.Unlock()
+	if s.purgedBuckets == nil {
+		s.purgedBuckets = make(map[string]*configspec.Spec)
+	}
+	s.purgedBuckets[name] = spec
+}
+
+func (s *Service) clearPurgedBucket(name string) {
+	s.purgeMu.Lock()
+	defer s.purgeMu.Unlock()
+	delete(s.purgedBuckets, name)
+}
+
+func (s *Service) bucketExists(name string) bool {
+	if !s.bucketDeclared(name) {
+		return false
+	}
+	return !s.bucketPurged(name)
 }
 
 func (s *Service) authorize(ctx context.Context, bucket, action string) error {
@@ -303,7 +343,7 @@ func (s *Service) ListBuckets(ctx context.Context, _ *connect.Request[v1.ListBuc
 	spec := s.currentSpec()
 	names := make([]string, 0, len(spec.Buckets))
 	for name := range spec.Buckets {
-		if safeBucketName(name) {
+		if s.bucketExists(name) {
 			names = append(names, name)
 		}
 	}
@@ -367,6 +407,9 @@ func (s *Service) PutObject(ctx context.Context, req *connect.Request[v1.PutObje
 	bucket := req.Msg.GetBucket()
 	if err := s.authorize(ctx, bucket, principal.ActionWrite); err != nil {
 		return nil, err
+	}
+	if s.bucketPurged(bucket) && s.bucketDeclared(bucket) {
+		s.clearPurgedBucket(bucket)
 	}
 	if !s.bucketExists(bucket) {
 		return nil, bucketNotFound(bucket)
