@@ -1,0 +1,235 @@
+[settings]
+minimum_release_age = "3d"
+
+[tools]
+go = "1.27.5"
+node = "24.24.0"
+pnpm = "12.29.0"
+jq = "1.8.2"
+gitleaks = "8.30.1"
+golangci-lint = "2.15.0"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.10.0"
+osv-scanner = "2.7.1"
+k3d = "5.9.0"
+kubectl = "1.37.3"
+
+[tasks.setup]
+description = "開発環境をセットアップします。"
+env = { GOTMPDIR = "{{config_root}}/.tmp/go" }
+run = [
+  'mkdir -p .tmp .tmp/go',
+  "go mod download",
+  "pnpm install --frozen-lockfile",
+  "pnpm exec skills install --frozen-lockfile",
+  { task = "build:api" },
+]
+
+[tasks.test]
+description = "全テスト・カバレッジ・静的検証を実行します。"
+depends = ["test:check"]
+run = [{ task = "build:web" }, { task = "test:go" }, { task = "test:coverage" }]
+
+[tasks."test:scripts"]
+description = "スクリプトのテストを実行します。"
+run = "node --test scripts/tests/*.test.mjs"
+
+[tasks."test:go"]
+description = "Go のテストを実行し、生成・ベンダーコードを除くカバレッジ 75% 以上を検証します。"
+env = { CGO_ENABLED = "1", GOTMPDIR = "{{config_root}}/.tmp/go", MOTHERBASE_WORKERD_BIN = "{{config_root}}/node_modules/workerd/bin/workerd", MOTHERBASE_REQUIRE_WORKERD = "1" }
+run = '''
+set -eu
+mkdir -p .tmp/go
+go test -race -count=1 -coverprofile=.tmp/go-coverage.out ./...
+awk 'NR > 1 { split($1, file, ":"); if (index(file[1], "/gen/") > 0 || index(file[1], "/third_party/") > 0) next; total += $2; if ($3 > 0) covered += $2 } END { if (total == 0) { print "Go coverage data is empty" > "/dev/stderr"; exit 1 } pct = 100 * covered / total; printf "Go coverage (excluding gen/third_party): %.1f%% (%d/%d statements), required >= 75%%\n", pct, covered, total; if (pct < 75) exit 1 }' .tmp/go-coverage.out
+'''
+
+[tasks."test:ts"]
+description = "全 TypeScript ワークスペースのテストを実行します。"
+depends = ["build:api"]
+env = { CI = 1 }
+run = 'set -e; for d in $(jq -r ".workspaces[]" package.json); do (cd "$d" && mise test); done'
+
+[tasks."test:coverage"]
+description = "全 TypeScript ワークスペースのカバレッジを取得してしきい値を検証します。"
+depends = ["build:api"]
+env = { CI = 1 }
+run = 'set -e; for d in $(jq -r ".workspaces[]" package.json); do (cd "$d" && mise test:coverage); done'
+
+[tasks."test:check"]
+description = "フォーマット・lint・型チェック・スクリプトテスト・proto・シークレット検査・ライセンス監査・workspace 定義・スキル・Go の静的検証を実行します。"
+depends = ["build:api"]
+run = [
+  "pnpm exec vp check",
+  "pnpm exec tsc -b",
+  { task = "test:scripts" },
+  { task = "proto:check" },
+  "gitleaks git --redact --no-banner",
+  "gitleaks dir --redact --no-banner .",
+  "node scripts/check-licenses.mjs",
+  "node scripts/check-vitest-consistency.mjs",
+  "node scripts/sort-workspaces.mjs",
+  "node scripts/check-workspaces.mjs",
+  "node scripts/check-skills.mjs",
+  { task = "spec:check" },
+  { task = "lint:go" },
+]
+
+[tasks."spec:check"]
+description = "要件トレーサビリティーと技術スタック適合の定義を検証します。"
+run = "node scripts/check-requirements.mjs"
+
+[tasks."lint:go"]
+description = "Go のフォーマット・モジュール整合性・vet・golangci-lint を実行します。"
+env = { GOTMPDIR = "{{config_root}}/.tmp/go" }
+run = [
+  "mkdir -p .tmp/go",
+  'files="$(gofmt -l .)"; if [ -n "$files" ]; then printf "%s\n" "$files" >&2; exit 1; fi',
+  "go mod verify",
+  "go mod tidy -diff",
+  "go vet ./...",
+  "golangci-lint run",
+]
+
+[tasks.check]
+description = "フォーマット・lint を修復し、workspace 定義を検証します。"
+run = [
+  "node scripts/sort-workspaces.mjs --fix",
+  "pnpm exec vp check --fix",
+  "node scripts/check-workspaces.mjs",
+  'set -e; for d in $(jq -r ".workspaces[]" package.json); do (cd "$d" && mise check); done',
+]
+
+[tasks.audit]
+description = "依存関係の脆弱性を監査します。"
+env = { GOTMPDIR = "{{config_root}}/.tmp/go" }
+run = [
+  "mkdir -p .tmp/go",
+  "pnpm audit --audit-level high",
+  "govulncheck ./...",
+  "osv-scanner scan source -r .",
+]
+
+[tasks.update]
+description = "依存関係・ツール・スキルを更新します。"
+run = [
+  "mise install",
+  "mise upgrade",
+  "pnpm exec ncu --target minor -u --cooldown 3 --workspaces",
+  "pnpm update",
+  "pnpm install",
+  "node scripts/check-vitest-consistency.mjs --fix",
+  "pnpm install",
+  'set -e; for d in $(jq -r ".workspaces[]" package.json); do (cd "$d" && mise update); done',
+  { task = "audit" },
+  "pnpm exec skills update -y",
+]
+
+[tasks."build:api"]
+description = "@motherbase/api をビルドします。"
+run = "pnpm --filter @motherbase/api run build"
+
+[tasks.build]
+description = "TS パッケージ・Web UI・Go をビルドします。"
+run = [{ task = "build:api" }, { task = "build:web" }, { task = "build:go" }]
+
+[tasks."build:web"]
+description = "Web UI をビルドして internal/webui/dist に出力します。"
+depends = ["build:api"]
+run = [
+  'rm -rf internal/webui/dist/assets internal/webui/dist/index.html',
+  "mkdir -p internal/webui/dist && touch internal/webui/dist/.gitkeep",
+  "pnpm --filter @motherbase/web run build",
+]
+
+[tasks."build:go"]
+description = "Go バイナリをビルドして dist/ に出力します。"
+env = { CGO_ENABLED = "0", GOTMPDIR = "{{config_root}}/.tmp/go" }
+run = 'mkdir -p .tmp/go dist && go build -trimpath -ldflags="-s -w" -o dist/motherbase ./cmd/motherbase && go build -trimpath -ldflags="-s -w" -o dist/mb ./cmd/mb'
+
+[tasks."build:image"]
+description = "Docker イメージ motherbase:dev をビルドします。"
+run = 'test -f Dockerfile || { echo "Dockerfile がまだありません。コンテナ基盤の追加後に実行してください。" >&2; exit 1; }; docker build -t motherbase:dev .'
+
+[tasks."proto:generate"]
+description = "Protobuf コードを一時ディレクトリーに生成してから原子的に置き換えます。"
+run = '''
+set -eu
+test -f buf.gen.yaml || { echo "buf.gen.yaml がありません。proto 定義の追加後に実行してください。" >&2; exit 1; }
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/motherbase-proto-generate.XXXXXX")"
+backup="$(mktemp -d "${TMPDIR:-/tmp}/motherbase-proto-backup.XXXXXX")"
+swapped=0
+cleanup() {
+  status=$?
+  if [ "$swapped" -eq 1 ]; then
+    rm -rf gen/go packages/api/src/gen
+    if [ -e "$backup/gen/go" ]; then mkdir -p gen && mv "$backup/gen/go" gen/go; fi
+    if [ -e "$backup/packages/api/src/gen" ]; then mkdir -p packages/api/src && mv "$backup/packages/api/src/gen" packages/api/src/gen; fi
+  fi
+  rm -rf "$tmp" "$backup"
+  exit "$status"
+}
+trap cleanup EXIT
+pnpm exec buf generate -o "$tmp"
+node scripts/postprocess-generated-ts.mjs "$tmp/packages/api/src/gen"
+test -d "$tmp/gen/go"
+test -d "$tmp/packages/api/src/gen"
+mkdir -p gen packages/api/src
+if [ -e gen/go ]; then mkdir -p "$backup/gen" && mv gen/go "$backup/gen/go"; fi
+if [ -e packages/api/src/gen ]; then mkdir -p "$backup/packages/api/src" && mv packages/api/src/gen "$backup/packages/api/src/gen"; fi
+swapped=1
+if mv "$tmp/gen/go" gen/go && mv "$tmp/packages/api/src/gen" packages/api/src/gen; then
+  swapped=0
+  rm -rf "$backup"
+else
+  exit 1
+fi
+'''
+
+[tasks."proto:check"]
+description = "Protobuf 定義と生成コードの一致を検証します（buf のリモートプラグイン取得にネットワークが必要）。"
+run = '''
+set -eu
+test -f buf.yaml && test -f buf.gen.yaml || { echo "buf.yaml または buf.gen.yaml がありません。proto 定義の追加後に実行してください。" >&2; exit 1; }
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/motherbase-proto-check.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT INT TERM HUP
+pnpm exec buf format --diff --exit-code
+pnpm exec buf lint
+pnpm exec buf generate -o "$tmp"
+node scripts/postprocess-generated-ts.mjs "$tmp/packages/api/src/gen"
+if ! diff -ru gen/go "$tmp/gen/go"; then echo "gen/go が生成結果と一致しません。mise run proto:generate を実行してください。" >&2; exit 1; fi
+if ! diff -ru packages/api/src/gen "$tmp/packages/api/src/gen"; then echo "packages/api/src/gen が生成結果と一致しません。mise run proto:generate を実行してください。" >&2; exit 1; fi
+'''
+
+[tasks.dev]
+description = "Web UI の開発サーバーを起動します。"
+depends = ["build:api"]
+run = "pnpm --filter @motherbase/web run dev"
+
+[tasks.mb]
+description = "ビルド済み mb CLI を実行します。"
+depends = ["build:go"]
+run = './dist/mb "$@"'
+
+[tasks."e2e:k3d"]
+description = "k3d クラスタ E2E テストを実行します。"
+depends = ["build", "build:image"]
+run = "node scripts/e2e-k3d.mjs"
+
+[tasks."e2e:render"]
+description = "Playwright で実ブラウザーの描画・レイアウト・操作を検証します。"
+depends = ["build"]
+run = 'pnpm exec tsc -p tests/browser/tsconfig.json --noEmit && pnpm exec playwright test --config tests/browser/playwright.config.ts "$@"'
+
+[tasks."e2e:install"]
+description = "E2E 用の Playwright ブラウザーをインストールします。"
+run = "pnpm exec playwright install chromium firefox webkit"
+
+[tasks."release:check"]
+description = "テスト・監査・ブラウザー/k3d E2E・仕様適合(--release)を順に実行します。k3d 実行前提や未承認/未実装がある間は失敗します。"
+run = [
+  { task = "test" },
+  { task = "audit" },
+  { task = "e2e:render" },
+  { task = "e2e:k3d" },
+  "node scripts/check-requirements.mjs --release",
+]

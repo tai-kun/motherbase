@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./.config/tsconfig.json" },
+    { "path": "./apps/web" },
+    { "path": "./packages/api" }
+  ]
+}

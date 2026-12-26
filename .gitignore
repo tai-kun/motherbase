@@ -257,3 +257,23 @@ $RECYCLE.BIN/
 # End of https://www.toptal.com/developers/gitignore/api/linux,macos,windows,go,node,rust
 
 .history/
+
+# MotherBase workspace
+.tmp/
+.agents/
+.vite-hooks/_/
+.vitest/
+.vitest-attachments/
+__screenshots__/
+test-results/
+playwright-report/
+
+# internal/webui/dist はビルド成果物だが .gitkeep のみ追跡する
+!internal/webui/dist/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+
+# Docker
+.docker/
+docker-compose.override.yml
+

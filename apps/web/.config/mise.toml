@@ -1,0 +1,29 @@
+[tasks.test]
+description = "Web UI のテストと静的検証を実行します。"
+run = [{ task = "test:node" }, { task = "test:check" }]
+env = { CI = 1 }
+
+[tasks."test:node"]
+description = "Web UI のユニットテストを実行します。"
+run = "pnpm exec vp test --config ./.config/vite.config.ts"
+
+[tasks."test:coverage"]
+description = "カバレッジを取得します。"
+run = "pnpm exec vp test run --coverage --config ./.config/vite.config.ts"
+env = { CI = 1 }
+
+[tasks."test:check"]
+description = "静的検証を実行します。"
+run = "pnpm exec vp check"
+
+[tasks.check]
+description = "フォーマット・lint・型チェックを修復します。"
+run = "pnpm exec vp check --fix"
+
+[tasks.build]
+description = "Web UI をビルドして internal/webui/dist に出力します。"
+run = "pnpm run build"
+
+[tasks.update]
+description = "個別の更新はありません。依存関係はルートで更新します。"
+run = "echo '個別の更新はありません。リポジトリーのルートで mise update を実行して更新してください。'"

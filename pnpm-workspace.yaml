@@ -1,0 +1,52 @@
+packages: ["packages/api", "apps/web"]
+
+minimumReleaseAge: 4320 # 3 日
+
+minimumReleaseAgeExclude:
+  - "@connectrpc/connect@2.4.2"
+  - "@connectrpc/connect-web@2.4.2"
+  - "workerd@1.20261217.1"
+  - "@cloudflare/workerd-linux-64@1.20261217.1"
+  - "@cloudflare/workerd-darwin-64@1.20261217.1"
+  - "@cloudflare/workerd-windows-64@1.20261217.1"
+  - "@cloudflare/workerd-linux-arm64@1.20261217.1"
+  - "@cloudflare/workerd-darwin-arm64@1.20261217.1"
+
+blockExoticSubdeps: true
+
+trustPolicy: no-downgrade
+trustPolicyExcludePrune: true
+
+update:
+  ignoreDeps:
+    - "*" # パッケージの更新は ncu に任せます。
+
+catalog:
+  "@bufbuild/buf": 1.76.0
+  "@bufbuild/protobuf": 2.17.0
+  "@bufbuild/protoc-gen-es": 2.17.0
+  "@connectrpc/connect": 2.4.2
+  "@connectrpc/connect-web": 2.4.2
+  "@solidjs/router": 2.0.1
+  "@solidjs/vite-plugin": 3.0.1
+  "@solidjs/web": 2.0.5
+  "@types/node": 24.19.5
+  "@vitest/browser-playwright": 5.1.2
+  "@vitest/coverage-istanbul": 5.1.2
+  "@vitest/coverage-v8": 5.1.2
+  happy-dom: 21.0.4
+  playwright: 1.66.0
+  solid-js: 2.0.5
+  vite-plus: 1.10.0
+  vitest: 5.1.2
+permissions:
+  "@bufbuild/buf":
+    build: true
+  "@cloudflare/oxlint-config":
+    skills: false
+  "@solidjs/web":
+    skills: false
+  solid-js:
+    skills: false
+  workerd:
+    build: true

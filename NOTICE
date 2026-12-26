@@ -1,0 +1,39 @@
+MotherBase
+Copyright (c) 2026-present, tai-kun
+
+This project is licensed under the MIT License; see LICENSE.
+
+Third-party components
+======================
+
+sqlite-vec v0.1.9
+-----------------
+Vendored generated Go files under third_party/sqlite-vec/vec0/ are derived
+from asg017/sqlite-vec v0.1.9 (commit e9f598abfa0c06b328d8fe5da9c3760cce74be10).
+Upstream licensing: MIT OR Apache-2.0.
+License texts: third_party/sqlite-vec/LICENSE-MIT and
+third_party/sqlite-vec/LICENSE-APACHE.
+Provenance and SQLite public-domain note: third_party/sqlite-vec/README.md,
+NOTICE, and SQLITE-NOTICE.md.
+
+Go build dependencies
+---------------------
+License and NOTICE texts for the Go modules used by the MotherBase build are
+aggregated in third_party/licenses/go-modules.txt. The list is generated and
+verified by scripts/check-go-licenses.mjs from `go list -deps ./...` and the
+Go module cache.
+
+Cloudflare workerd
+------------------
+@cloudflare/workerd-linux-64@1.20261217.1 or
+@cloudflare/workerd-linux-arm64@1.20261217.1 (selected by target
+architecture), Apache-2.0. The npm package does not ship a LICENSE or NOTICE
+file; the upstream Apache-2.0 license text for tag v1.20261217.1 and
+provenance notes are in third_party/licenses/workerd/.
+
+JavaScript dependencies
+-----------------------
+JavaScript dependency license expressions are checked by
+scripts/check-licenses.mjs using `pnpm licenses list --json`; lockfile
+integrity is recorded in pnpm-lock.yaml. Package license metadata and texts
+remain in the respective packages referenced by pnpm-lock.yaml.

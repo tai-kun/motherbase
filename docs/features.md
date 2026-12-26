@@ -1,72 +1,119 @@
 # MotherBase 機能一覧（Capability Map）
 
-MotherBase が提供する機能と、明確なスコープ外（Non-Goals）の境界を定義します。
+MotherBase の現行実装（M1）と、未実装・計画中の機能を明確に分けて示します。M2 / M3 の詳細なロードマップは `docs/roadmap.md` を参照してください。
 
-## 1. ランタイム & デプロイ
+> 現行リリースは M1 のサブセットです。未実装機能を設定で有効化することはできず、新規の設定 push・CLI・`mb diff`・Web UI 検証では M1 制約に違反する設定を拒否します。
 
-- **バンドル済み JavaScript 実行**: Isolate 層（`workerd`）および Pod 層での実行。
-- **Go 静的バイナリ実行**: `CGO_ENABLED=0` の単一バイナリをコンテナビルドなしで Pod 実行。
-- **Wasm（WASI）コンポーネント実行**: Rust 等からビルドした `.wasm` を Isolate 層（`wazero`）で軽量隔離実行。
-- **汎用 OCI イメージの脱出ハッチ**: 例外用途向けに任意のビルド済みコンテナイメージを 1 ワークロードとして起動可能。
-- **GPU / ハードウェアデバイスパススルー**: ホストノードの GPU（`/dev/dri` 等）やデバイスを Pod 層へ割り当て。
-- **多様なデプロイ経路**: CLI / Web UI からのビルド済みアーティファクト直接アップロード、および GitHub リポジトリ連携。
-- **アーティファクト世代管理 & ロールバック**: 過去世代を保持し、ワンクリックで直前バージョンへ切り戻し。
-- **高度なリリース制御**: カナリアリリース、Blue-Green 無停止切替、Pre/Post-deploy フック（マイグレーション・スモークテスト失敗時の自動中断）、Graceful Shutdown とドレイン。
+## 1. M1 で実装済みの機能
 
-## 2. 実行モデル・トリガー・イベント駆動
+### ランタイム & デプロイ
 
-- **トリガーと実行層の分離**: HTTP リクエスト・定期実行（Cron）・一回実行（One-off）・イベントキュー・トピック（Fan-out）・CRDT 更新をトリガーとして分離し、JS / Wasm の場合は軽量隔離実行（Isolate）も選択可能。
-- **イベントキュー（1 対 1）**: リトライ回数・バックオフ設定、デッドレターキュー（DLQ）、Web UI からの手動リプレイおよびテストイベント投入。
-- **トピック型 Pub/Sub（ファンアウト配信・1 対 多）**: 1 回のイベント発行を複数の購読ワークロードや接続中 WebSocket クライアントへ同時配信。
-- **Webhook 直接受信**: 外部サービスの Webhook を署名検証付きで受信し、直接イベントキュー／トピックへ投入。
-- **長時間ワークフロー（Durable Execution）**: 複数ステップや長時間の待機・再起動をまたいで途中から再開できるステートフル実行。
+- **ワンイメージ・マルチロール**: `motherbase control` / `motherbase isolate-runner` / `motherbase pod-wrapper` を単一イメージに同梱し、`k3s` / `k3d` に配置します。
+- **JS Isolate**: バンドル済み `workerd` で JavaScript ワークロードを実行します。
+- **Wasm Isolate**: `wazero` で WASI preview1 の `.wasm` を実行します。M1 では Wasm から Binding を呼び出せないため、`wasm-isolate` に Binding を設定する新規構成は拒否します。
+- **Go / JS Pod**: `pod-wrapper` が `CGO_ENABLED=0` の Go 静的バイナリまたは単一 JS を実行します。成果物は digest 検証後に展開され、Graceful Shutdown / preStop / メモリ監視などの暴走防止ガードを持ちます。
+- **成果物の配布分離**: ワークロード Pod は control の共有データ PVC をマウントせず、認証付きの成果物取得 API から有効な世代を digest 検証付きで取得します。
+- **成果物管理**: CLI と Web UI から成果物をアップロードでき、世代管理とロールバック（直前または世代指定）を利用できます。GitHub リポジトリ連携は未実装です。
+- **PVC 4 パターン**: 標準 / 高速 × 永続 / 一時のボリュームを Pod ワークロードで利用できます。`mb init` は高速ティア用の `motherbase-fast` StorageClass も作成します。永続 PVC には削除保護アノテーションが付与されます。`replicas > 1` と永続ボリュームの併用は拒否します。
+- **Graceful Shutdown / Drain**: gateway、isolate、pod-wrapper の終了処理と preStop を実装しています。
+- **未実装（M2 / M3 予定）**: 汎用 OCI イメージ実行、GPU / ハードウェアデバイスパススルー、カナリア / Blue-Green、Pre/Post-deploy フック、GitHub 連携。
 
-## 3. データ・ストレージ・検索・メディア・AI
+### トリガー・実行モデル
 
-- **Shared SQLite（複数ワークロード共有）**:
-  - 複数 Pod・Isolate・Web UI から安全に共有アクセス可能（ワークロード単位の Read/Write 権限制御）。
-  - 日本語全文検索（FTS5）およびベクトル検索（`sqlite-vec`）の標準統合。
-  - Web UI 上でのテーブル閲覧・SQL 実行・データ編集。
-  - マイグレーション自動適用＆ロールバック、本番スナップショットからのブランチング。
-  - ポイントインタイム・リカバリ（WAL 継続アーカイブ）と削除保護ロック。
-- **永続 CRDT 状態共有**:
-  - Yjs プロトコル互換（`reearth/ygo`）によるリアルタイム協調・オフラインファースト同期。
-  - WebSocket / SSE ゲートウェイ終端と、接続前のワークロード認可フック。
-  - Web UI での CRDT インスペクタ（JSON ビュー・スナップショット履歴）と、更新時のデバウンス付きトリガー発火。
-- **インメモリ KVS & 分散リース**: キャッシュ・セッション・TTL 管理に加え、重複実行防止の冪等性キー・軽量ロックを提供。
-- **S3 互換オブジェクトストレージ & メディア変換**: バケット管理・Web UI ファイルブラウザ・署名付き URL・オンザフライ画像最適化（リサイズ・WebP/AVIF 変換・キャッシュ）。
-- **PVC ボリューム（2 軸 × 2 択の 4 パターン）**: 「標準ストレージ / 高速ストレージ」×「永続的 / 一時的」をワークロード単位で選択。永続ボリュームの削除保護に対応。
-- **LLM / AI ゲートウェイ**: 外部 LLM やローカル推論エンドポイントへのプロキシ、API キー隠蔽、レスポンスキャッシュ、トークン集計、レート制限。
+- **HTTP トリガー**: `triggers: [{ type: http, route, methods }]` によるルーティング、メソッド制限、より具体的なルートの優先、公開範囲（`public` / `protected` / `internal`）制御を実装しています。
+- **内部サービス呼び出し**: Service Binding と `allow_requests_from` の両方を要求する許可制の内部呼び出しを実装しています。
+- **未実装（M2 / M3 予定）**: Cron / One-off / イベントキュー / トピック / CRDT トリガー、Webhook 受信、DLQ・リプレイ、Durable Execution。M1 ではこれらを設定すると検証エラーになります。
 
-## 4. ネットワーク・エッジ・セキュリティ
+### データ・ストレージ
 
-- **アプリケーション間通信の許可制（Zero-Trust Mesh）**: 内部アプリ間のリクエスト・イベント購読・データ共有をデフォルト拒否とし、NetworkPolicy と Capability Token・明示 ACL で許可された経路のみ疎通。
-- **公開範囲 & Egress 制御**: ワークロード単位で「一般公開 / 認証必須 / クラスタ内部限定」を切替。外部インターネット通信（Egress）もトグル／許可ドメイン指定で制御。
-- **静的サイト / SPA ホスティング**: 静的アセットのアップロード／S3 連携配信（SPA フォールバック・キャッシュヘッダ制御付き）。
-- **カスタムドメイン & 自動 TLS**: ACME（Let's Encrypt）による自動証明書発行・更新。
-- **HTTP エッジキャッシュ & レートリミット**: `Cache-Control` ベースのキャッシュ・タグ指定パージ、IP/トークン単位のレート制限・IP 許可/拒否リスト。
-- **CORS・セキュリティヘッダ一元管理**: Gateway 側で宣言的に設定。
-- **TCP / UDP 任意ポートプロキシ**: HTTP 以外のプロトコルも Pod 向けに公開可能。
-- **期限付き一時共有リンク**: 認証保護アプリやプレビュー環境への期限付きアクセス URL 発行。
-- **シークレット管理**: 設定ファイルと分離して暗号化保存し、2 世代同時有効による無停止ローテーションに対応。
+- **Shared SQLite**:
+  - 複数ワークロードと Web UI から利用できる SQLite データベース（WAL、ワークロード単位の Read/Write 認可）。
+  - FTS5 と `sqlite-vec` は M1 では常時有効です。`extensions` は既定の `[fts5, sqlite-vec]` 以外を受け付けません。
+  - Web UI でデータベース一覧、テーブル閲覧、読み取り Query、Exec、削除を実行できます。
+  - `deletion_protection` による設定遷移の保護と、管理 API の削除保護（`force` は admin の明示指定）を実装しています。
+  - マイグレーション自動適用 / ロールバック、ブランチング、PITR は未実装です（`pitr: true` は検証エラー、UI は未対応表示）。
+- **インメモリ KVS & リース**: TTL、名前空間、TTL 付きリースと fencing token を提供します。名前空間あたり既定 64 MiB・10,000 エントリの上限があり、インメモリのためプロセス再起動で内容は消失します（リースの fencing token は永続化されます）。
+- **S3 互換ストレージ**: バケット宣言、オブジェクトのアップロード / 取得 / 削除、一覧、署名付き URL を提供します。既定クォータは合計 2 GiB・バケットあたり 2 GiB です。画像変換は未実装です。
+- **永続化**: 成果物と暗号化シークレットは control のデータ PVC に永続化され、control 再起動後も保持されます。バックアップ / リストア機能は未実装です。
+- **CRDT / Topic**: 未実装です。M1 では `crdts` / `topics` の宣言およびそれらへの Binding を拒否します。
+- **未実装（M2 / M3 予定）**: 永続 CRDT（`reearth/ygo`）、WebSocket / SSE ゲートウェイ、トピック Pub/Sub、SQLite PITR・ブランチング・マイグレーション、画像変換、LLM / AI ゲートウェイ。
 
-## 5. 認証・アプリ向け BaaS・チーム機能
+### ネットワーク・エッジ・セキュリティ
 
-- **デュアル認証モード**: 前段認証（Cloudflare Tunnel / Tailscale）と自前認証（Passkey / パスワード / OIDC）の選択、および CLI 向け API トークン管理。
-- **エンドユーザー向け認証 BaaS**: デプロイした各アプリがそのまま使えるユーザー登録・OAuth・Passkey・セッション管理機能。
-- **メール送信の統一抽象化**: 本番は任意 SMTP / 外部 API リレーに接続し、ローカル開発（`mb dev`）時は Web UI の仮想受信箱でプレビュー。
-- **チーム利用・RBAC**: 閲覧・環境限定デプロイ・管理者などのロール分離。
+- **Zero-Trust Mesh**: ワークロード向け NetworkPolicy、短命 Capability Token（HMAC 署名）、Casbin ベースの Binding / サービス呼び出し ACL を実装しています。
+- **公開範囲**: `public` は無認証、`protected` は認証済み human principal、`internal` はクラスタ内部向けです。
+- **Egress 制御**: Pod は `deny` / `allow` / ドメイン・CIDR の allowlist を設定できます。M1 の isolate は `deny` のみ許可し、`*.` ワイルドカード allowlist は拒否します。
+- **Gateway セキュリティ**: CORS、セキュリティヘッダ、レートリミットを設定に従って適用します。既定値は CORS origins `*`、許可メソッド `GET/POST/PUT/PATCH/DELETE/OPTIONS`、許可ヘッダー `Content-Type/Authorization/Connect-Protocol-Version/Connect-Timeout-Ms/Connect-Content-Encoding`、max age 600、HSTS 有効、レートリミット有効（20 req/s、burst 40）です。
+- **TLS**: `gateway.tls` の `off` / `custom` / `acme` を検証し、ゲートウェイで処理します。ゲートウェイの待受方式と ACME 実行設定（`email` / `domains` / `storage_dir`）は起動時に固定されるため、`gateway.tls.mode` やこれらの ACME フィールドを変更する設定は再起動・再配備が必要として push / `mb diff` で拒否します（同じ `custom` モード内での証明書・鍵ファイルのパス変更と内容の更新はライブ反映・再読込されます）。自動 ACME の配備導線（443 / チャレンジ経路を含む）は M1 では限定的です。
+- **シークレット管理**: AES-256-GCM で暗号化して保存し、最新 2 世代（`NAME` と `NAME_PREVIOUS`）を注入します。isolate はリクエストごとに最新値を取得し、Pod は再起動時に反映します。
+- **未実装（M2 / M3 予定）**: 静的サイト / SPA ホスティング、HTTP エッジキャッシュ、TCP / UDP プロキシ、期限付き共有リンク、チーム RBAC。
 
-## 6. 開発体験（DX）・観測性・運用保全
+### 認証・トークン
 
-- **CLI ↔ Web UI 双方向設定同期**: `mb push` / `mb pull` / `mb diff`（Dry-run）と JSON Schema 配信によるエディタ補完。
-- **ローカル開発 & 再現環境**: `mb dev`（ローカルエミュレータ）、`mb types`（Binding・スキーマからの型／クライアント自動生成）、`mb db pull` / `mb s3 sync`、本番 DLQ イベントのローカル再現。
-- **環境分離（Environments）**: k3s Namespace 単位で `dev` / `prod` / プレビュー環境を独立運用。
-- **観測性・デバッグ**: リアルタイム＆過去ログ、HTTP リクエストログ、軽量分散トレーシング、Web UI 構成トポロジー図、インタラクティブ実行・テストコンソール、OpenAPI ビューア。
-- **ホスト監視・保護・ハウスキーピング**: 単一ノードのホストヘルス監視、アプリ別リソース上限・暴走防止ガード・容量逼迫時の自動退避、深夜自動 `VACUUM` / GC、一時停止（メンテナンスモード）、異常通知（Discord / Slack / Webhook）、操作の監査ログ。
-- **バックアップ・可搬性・自己更新**: 外部 S3 / NAS への暗号化丸ごとバックアップ＆リストア、脱ロックイン（`.db` / 生オブジェクト / 可読設定の標準形式エクスポート）、1 コマンド導入（`mb init`）＆ワンイメージ自己更新（`mb upgrade`）、アプリテンプレート。
+- **デュアル認証モード**:
+  - `builtin`: パスワード、Passkey（WebAuthn）、OIDC。
+  - `perimeter`: Cloudflare Access JWT、Tailscale 識別ヘッダー（信頼するプロキシと CIDR を設定）。Cloudflare Access の `email_verified` は任意クレームで、欠落は許容、明示 `false` は拒否されます。アクセスには一致する `role_mappings` または `default_role` が必要で、暗黙の `admin` 付与はありません。
+- **認証設定フィールド**:
+  - `auth.perimeter.trusted_proxies`: 転送ヘッダーを信頼する IP / CIDR。
+  - `auth.perimeter.role_mappings`: `subject` / `email` / `login` から `admin` / `operator` / `viewer` へのマッピング。
+  - `auth.perimeter.default_role`: マッピングに一致しない perimeter ユーザーの既定ロール。
+  - `auth.perimeter.tailscale.header_trusted_proxies`: Tailscale ヘッダーを付与できる特定プロキシ IP。
+  - `auth.builtin.oidc.redirect_url`: 絶対 http(s) URL で、パスが `/auth/oidc/callback` に完全一致する必要があります（クエリ・フラグメント・userinfo 不可）。
+  - `auth.builtin.oidc.allowed_emails`: 任意のアクセス許可ゲート。一致する検証済みメール（`email_verified: true`）の OIDC ユーザーは `viewer` として許可されます。
+  - `auth.builtin.oidc.role_mappings`: OIDC ユーザーへのロール割り当て。`admin` / `operator` を付与するには明示的な指定が必要です。
+  - `auth.builtin.oidc.require_email_verified`: 既定 `true`（true は `email_verified: true` を要求、false は未検証メールを許容）。
+  - `auth.builtin.passkey.rp_id`: IP アドレス不可のドメイン名（`localhost` はローカル開発用に許可）。パスキー登録はディスカバラブル資格情報（`residentKey: required`）を要求し、ユーザー名を空にしたパスキーサインインで利用できます。
+- **初期管理者と API トークン**:
+  - `mb init` が出力する Bootstrap token は初期管理者作成専用です。Web UI の初期セットアップ画面（Bootstrap token + ユーザー名 + 8 文字以上のパスワード）または `mb token create <name> --role ... --bootstrap-token-file ... --admin-username ... --admin-password-env ...` で初期管理者を作成できます。
+  - API トークンは Web UI の「API トークン」画面、または `mb token create` で発行・一覧・失効できます。トークンは `mb_` プレフィックスで、ロールは `admin` / `operator` / `viewer` です。CLI・API・Web UI の既定ロールは `viewer` で、`operator` / `admin` は明示指定が必要です。
+- **セッション Cookie / CSRF**: `--secure-cookies` / `MOTHERBASE_SECURE_COOKIES` でセキュア Cookie を強制できます（`https://` の Public URL または TLS 設定時は自動有効）。セキュア時は `__Host-mb_session` と `__Host-mb_oidc_flow` を使用し、旧 `mb_session` / `mb_oidc_flow` は非セキュアモードでのみ受け付けます。Cookie 認証の非安全メソッドは同一 origin（scheme + host）の `Origin` ヘッダーを要求し、`Logout` も CSRF 保護されます。
+- **未実装（M3 予定）**: エンドユーザー向け認証 BaaS、メール送信抽象化、チーム / ユーザー管理 UI。
 
-## 7. スコープ外（Non-Goals）
+### 開発体験・観測性・運用
+
+- **設定同期**: `motherbase.yaml` を `mb push` / `mb pull` / `mb diff` と Web UI で同期します。JSON Schema は `mb schema` と API から取得でき、M1 未対応フィールドは説明と `deprecated` で示します。
+- **Web UI**: 概要（ホスト監視・ワークロード要約）、設定、ワークロード（状態・アップロード・ロールバック）、SQLite、シークレット、ログ、KV、S3、API トークン、パスキー登録を提供します。
+- **ログ**: 構造化ログの履歴検索と、Connect サーバーストリーム（`WatchLogs`）によるライブ配信を提供します（WebSocket は未採用）。
+- **ホスト監視**: 実行環境の `/proc` とデータディレクトリのファイルシステム情報を収集して表示します。
+- **検証・リリースゲート**: `mise run spec:check` が要件と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です。現時点では承認・実装完了や k3d 実行前提が整わない限り `release:check` は想定どおり失敗し、残ブロッカーを列挙します。
+- **未実装（M2 / M3 予定）**: `mb dev`、`mb types`、`mb db pull` / `mb s3 sync`、DLQ ローカル再現、環境分離（Namespace）、軽量分散トレーシング、構成トポロジー図、テストコンソール / OpenAPI ビューア、バックアップ / リストア、標準形式エクスポート、`mb upgrade`、アプリテンプレート、監査ログ、自動ハウスキーピング / 異常通知 / 一時停止モード。
+
+## 2. M1 の設定契約と互換動作
+
+新規の設定 push・CLI・`mb diff`・Web UI 検証（`configspec.Parse` / `Validate`）は次の M1 非対応機能を明示的に拒否します。
+
+- `databases.*.pitr: true`
+- 既定以外の `databases.*.extensions`（許可は `[fts5, sqlite-vec]` のみ）
+- `crdts` / `topics` の宣言およびそれらへの Binding
+- `http` 以外のトリガー（`cron` / `once` / `queue` / `topic` / `crdt`）
+- Egress の `*.` ワイルドカード
+- `wasm-isolate` への Binding
+- すべてのランタイムでの `gpu: true`
+- `oci-pod` ランタイム
+- isolate の `resources.cpu`、`egress != deny`、`replicas != 1`
+- 永続ボリュームを持つワークロードの `replicas > 1`
+- 54 文字を超えるワークロード名、生成 PVC 名の重複
+- DNS-1123 ラベル違反のワークロード名（末尾ハイフンなど）、予約ボリューム名（`artifact-tmp` / `motherbase-data`）、予約シークレット名（`PATH` / `HOME` / `TMPDIR` / `PORT` / `MOTHERBASE_*`）、同一ワークロードでの `X` と `X_PREVIOUS` の併用
+- `gateway.tls.mode` の変更（`off` / `custom` / `acme` 間のすべて）および ACME 設定（`gateway.tls.email` / `domains` / `storage_dir`）の変更（同一 `custom` モード内の証明書・鍵ファイルのパス変更・内容更新は許可）
+
+保存済みの旧設定は起動時に互換検証（`ParseStored`）で読み込むため、M2 機能を含む既存リビジョンがあってもサーバー起動は失敗しません。未対応機能を持つワークロードは `unsupported` ステータスと理由を表示し、`deployed` とは扱いません。未対応のデータベース設定は UI で未対応として表示します。次回クリーンな設定を push すると通常の M1 設定に移行できます。
+
+## 3. M2 予定（未実装）
+
+- トリガー統一・イベント駆動: Cron / One-off / イベントキュー（リトライ・DLQ・リプレイ）/ トピック Pub/Sub / Webhook、Pre/Post-deploy フック
+- 永続 CRDT（`reearth/ygo`）、WebSocket / SSE ゲートウェイ、接続前認可フック、CRDT インスペクタ
+- 静的サイト / SPA ホスティング、期限付き共有リンク
+- SQLite PITR（WAL 継続アーカイブ）・ブランチング
+- 暗号化バックアップ / リストア、標準形式エクスポート、ハウスキーピング（`VACUUM` / GC）、異常通知、監査ログ、一時停止モード
+- 環境分離（Namespace）、`mb dev`、`mb types`、`mb db pull` / `mb s3 sync`、構成トポロジー図、`mb upgrade`
+
+## 4. M3 予定（未実装）
+
+- Durable Execution、カナリア / Blue-Green 切替、HTTP エッジキャッシュ / タグパージ、TCP / UDP 任意ポートプロキシ
+- エンドユーザー向け認証 BaaS、メール送信抽象化、オンザフライ画像変換、LLM / AI ゲートウェイ
+- チーム RBAC、軽量分散トレーシング（OpenTelemetry）、テストコンソール / OpenAPI ビューア、アプリテンプレート、リソース予算保護、SQLite マイグレーション & ブランチング
+
+## 5. スコープ外（Non-Goals）
 
 - マルチノードクラスタ対応（単一ノード `k3s` / `k3d` 専用）
 - 汎用 Dockerfile のビルドおよび独自コンテナレジストリ運用

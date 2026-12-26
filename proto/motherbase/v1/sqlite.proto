@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package motherbase.v1;
+
+option go_package = "github.com/tai-kun/motherbase/gen/go/motherbase/v1;motherbasev1";
+
+message DatabaseInfo {
+  string name = 1;
+  string path = 2;
+  int64 size_bytes = 3;
+  repeated string extensions = 4;
+  bool deletion_protection = 5;
+  bool pitr = 6;
+  string updated_at = 7;
+}
+
+message ListDatabasesRequest {}
+
+message ListDatabasesResponse {
+  repeated DatabaseInfo databases = 1;
+}
+
+message ListTablesRequest {
+  string database = 1;
+}
+
+message TableInfo {
+  string name = 1;
+  string type = 2;
+  string sql = 3;
+}
+
+message ListTablesResponse {
+  repeated TableInfo tables = 1;
+}
+
+message QueryRequest {
+  string database = 1;
+  // sql must be a single read-only statement.
+  string sql = 2;
+  // params_json is a JSON array of positional parameters; BLOB values use {"$base64":"..."}.
+  string params_json = 3;
+  // max_rows limits returned rows. 0 uses the default of 500; values above
+  // 1000 are capped at 1000; negative values are invalid.
+  int32 max_rows = 4;
+}
+
+message QueryResult {
+  repeated string columns = 1;
+  // rows_json contains one JSON array per row in column order.
+  repeated string rows_json = 2;
+  // row_count is the number of rows in rows_json.
+  int32 row_count = 3;
+  // truncated is true when more rows matched than max_rows.
+  bool truncated = 4;
+}
+
+message QueryResponse {
+  QueryResult result = 1;
+}
+
+message ExecRequest {
+  string database = 1;
+  string sql = 2;
+  // params_json is a JSON array of positional parameters; BLOB values use {"$base64":"..."}.
+  string params_json = 3;
+}
+
+message ExecResponse {
+  int64 rows_affected = 1;
+  int64 last_insert_id = 2;
+}
+
+message DeleteDatabaseRequest {
+  string name = 1;
+  bool force = 2;
+}
+
+message DeleteDatabaseResponse {}
+
+service SQLiteService {
+  rpc ListDatabases(ListDatabasesRequest) returns (ListDatabasesResponse);
+  rpc ListTables(ListTablesRequest) returns (ListTablesResponse);
+  rpc Query(QueryRequest) returns (QueryResponse);
+  rpc Exec(ExecRequest) returns (ExecResponse);
+  rpc DeleteDatabase(DeleteDatabaseRequest) returns (DeleteDatabaseResponse);
+}

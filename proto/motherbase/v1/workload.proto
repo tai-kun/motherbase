@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package motherbase.v1;
+
+option go_package = "github.com/tai-kun/motherbase/gen/go/motherbase/v1;motherbasev1";
+
+// WorkloadStatus describes the observed state of a configured workload.
+message WorkloadStatus {
+  string name = 1;
+  string runtime = 2;
+  string visibility = 3;
+  string artifact_path = 4;
+  string active_digest = 5;
+  int64 active_generation = 6;
+  // status is "pending", "deployed", "error", "missing_artifact", or "unsupported".
+  string status = 7;
+  string endpoint = 8;
+  string message = 9;
+  string updated_at = 10;
+  int32 desired_replicas = 11;
+  int32 ready_replicas = 12;
+}
+
+message ListWorkloadsRequest {}
+
+message ListWorkloadsResponse {
+  repeated WorkloadStatus workloads = 1;
+}
+
+message GetWorkloadRequest {
+  string name = 1;
+}
+
+message GetWorkloadResponse {
+  WorkloadStatus workload = 1;
+}
+
+message RollbackWorkloadRequest {
+  string name = 1;
+  // generation 0 selects the immediately previous generation; >0 selects an explicit generation.
+  int64 generation = 2;
+}
+
+message RollbackWorkloadResponse {
+  WorkloadStatus workload = 1;
+}
+
+message Artifact {
+  string workload = 1;
+  string digest = 2;
+  int64 generation = 3;
+  string filename = 4;
+  int64 size_bytes = 5;
+  string created_at = 6;
+  bool active = 7;
+  string media_type = 8;
+}
+
+message UploadArtifactRequest {
+  string workload = 1;
+  string filename = 2;
+  bytes content = 3;
+  string media_type = 4;
+}
+
+message UploadArtifactResponse {
+  Artifact artifact = 1;
+}
+
+message ListArtifactsRequest {
+  string workload = 1;
+}
+
+message ListArtifactsResponse {
+  repeated Artifact artifacts = 1;
+}
+
+service WorkloadService {
+  rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse);
+  rpc GetWorkload(GetWorkloadRequest) returns (GetWorkloadResponse);
+  rpc RollbackWorkload(RollbackWorkloadRequest) returns (RollbackWorkloadResponse);
+}
+
+service ArtifactService {
+  rpc UploadArtifact(UploadArtifactRequest) returns (UploadArtifactResponse);
+  rpc ListArtifacts(ListArtifactsRequest) returns (ListArtifactsResponse);
+}

@@ -1,0 +1,478 @@
+# Reference manifests for a single-node MotherBase install.
+# Secret data values are base64 placeholders (REPLACE_ME); use `mb init` to generate and apply real manifests.
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+  name: motherbase
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-fast
+provisioner: rancher.io/local-path
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-control
+  namespace: motherbase
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-control
+  namespace: motherbase
+rules:
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+      - list
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - services
+      - persistentvolumeclaims
+      - secrets
+    verbs:
+      - get
+      - list
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - list
+      - create
+      - update
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-control
+  namespace: motherbase
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: motherbase-control
+subjects:
+  - kind: ServiceAccount
+    name: motherbase-control
+    namespace: motherbase
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  labels:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-secrets
+  namespace: motherbase
+stringData:
+  bootstrap-token: REPLACE_ME
+  internal-secret: REPLACE_ME
+  master-key: REPLACE_ME
+type: Opaque
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-data
+  namespace: motherbase
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-control
+  namespace: motherbase
+spec:
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    - ports:
+        - port: 443
+          protocol: TCP
+        - port: 6443
+          protocol: TCP
+        - port: 8080
+          protocol: TCP
+        - port: 8082
+          protocol: TCP
+  ingress:
+    - ports:
+        - port: 8080
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: control
+      app.kubernetes.io/name: motherbase
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/component: isolate-runner
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-isolate-runner
+  namespace: motherbase
+spec:
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    - ports:
+        - port: 8080
+          protocol: TCP
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: motherbase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: control
+              app.kubernetes.io/name: motherbase
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: motherbase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: control
+              app.kubernetes.io/name: motherbase
+      ports:
+        - port: 8082
+          protocol: TCP
+    - ports:
+        - port: 8083
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: isolate-runner
+      app.kubernetes.io/name: motherbase
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-control
+  namespace: motherbase
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: control
+      app.kubernetes.io/name: motherbase
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: control
+        app.kubernetes.io/managed-by: motherbase
+        app.kubernetes.io/name: motherbase
+    spec:
+      containers:
+        - command:
+            - /usr/local/bin/motherbase
+            - control
+          env:
+            - name: MOTHERBASE_DATA_DIR
+              value: /var/lib/motherbase
+            - name: MOTHERBASE_LISTEN
+              value: :8080
+            - name: MOTHERBASE_NAMESPACE
+              value: motherbase
+            - name: MOTHERBASE_IMAGE
+              value: motherbase:dev
+            - name: MOTHERBASE_PUBLIC_URL
+              value: http://localhost:8080
+            - name: TMPDIR
+              value: /tmp
+            - name: MOTHERBASE_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: master-key
+                  name: motherbase-secrets
+            - name: MOTHERBASE_INTERNAL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: internal-secret
+                  name: motherbase-secrets
+            - name: MOTHERBASE_BOOTSTRAP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: bootstrap-token
+                  name: motherbase-secrets
+          image: motherbase:dev
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /healthz
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+          name: control
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /readyz
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi
+            requests:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+          volumeMounts:
+            - mountPath: /var/lib/motherbase
+              name: motherbase-data
+            - mountPath: /tmp
+              name: tmp
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: motherbase-control
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: motherbase-data
+          persistentVolumeClaim:
+            claimName: motherbase-data
+        - emptyDir:
+            sizeLimit: 256Mi
+          name: tmp
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-control
+  namespace: motherbase
+spec:
+  ports:
+    - name: http
+      port: 80
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/component: control
+    app.kubernetes.io/name: motherbase
+  type: LoadBalancer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/component: isolate-runner
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-isolate-runner
+  namespace: motherbase
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: isolate-runner
+      app.kubernetes.io/name: motherbase
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: isolate-runner
+        app.kubernetes.io/managed-by: motherbase
+        app.kubernetes.io/name: motherbase
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - command:
+            - /usr/local/bin/motherbase
+            - isolate-runner
+          env:
+            - name: MOTHERBASE_DATA_DIR
+              value: /var/lib/motherbase-runtime
+            - name: MOTHERBASE_LISTEN
+              value: :8082
+            - name: MOTHERBASE_PROBE_LISTEN
+              value: :8083
+            - name: MOTHERBASE_CONTROL_URL
+              value: http://motherbase-control
+            - name: MOTHERBASE_RUNTIME_DIR
+              value: /var/lib/motherbase-runtime
+            - name: MOTHERBASE_INTERNAL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: internal-secret
+                  name: motherbase-secrets
+          image: motherbase:dev
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /healthz
+              port: 8083
+              scheme: HTTP
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+          name: isolate-runner
+          ports:
+            - containerPort: 8082
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /readyz
+              port: 8083
+              scheme: HTTP
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi
+            requests:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+          volumeMounts:
+            - mountPath: /var/lib/motherbase-runtime
+              name: isolate-runtime
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
+      volumes:
+        - emptyDir:
+            sizeLimit: 2Gi
+          name: isolate-runtime
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/component: isolate-runner
+    app.kubernetes.io/managed-by: motherbase
+    app.kubernetes.io/name: motherbase
+  name: motherbase-isolate-runner
+  namespace: motherbase
+spec:
+  ports:
+    - name: http
+      port: 8082
+      protocol: TCP
+      targetPort: 8082
+  selector:
+    app.kubernetes.io/component: isolate-runner
+    app.kubernetes.io/name: motherbase
+  type: ClusterIP

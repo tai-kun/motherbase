@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package motherbase.v1;
+
+option go_package = "github.com/tai-kun/motherbase/gen/go/motherbase/v1;motherbasev1";
+
+message BucketInfo {
+  string name = 1;
+  int64 object_count = 2;
+  int64 size_bytes = 3;
+}
+
+message ListBucketsRequest {}
+
+message ListBucketsResponse {
+  repeated BucketInfo buckets = 1;
+}
+
+message ObjectInfo {
+  string bucket = 1;
+  string key = 2;
+  int64 size_bytes = 3;
+  string content_type = 4;
+  string etag = 5;
+  string last_modified = 6;
+}
+
+message ListObjectsRequest {
+  string bucket = 1;
+  string prefix = 2;
+  // max_keys limits the number of objects returned. 0 uses the server default
+  // (1000), and values above 1000 are capped at 1000. Negative values are invalid.
+  int32 max_keys = 3;
+  // continuation_token resumes listing after the last object of a previous page.
+  // It is opaque and returned as next_continuation_token.
+  string continuation_token = 4;
+}
+
+message ListObjectsResponse {
+  repeated ObjectInfo objects = 1;
+  // is_truncated is true when more objects match beyond this page.
+  bool is_truncated = 2;
+  // next_continuation_token is an opaque token for the next page when
+  // is_truncated is true; it is empty otherwise.
+  string next_continuation_token = 3;
+}
+
+message PutObjectRequest {
+  string bucket = 1;
+  string key = 2;
+  bytes content = 3;
+  string content_type = 4;
+}
+
+message PutObjectResponse {
+  ObjectInfo object = 1;
+}
+
+message GetObjectRequest {
+  string bucket = 1;
+  string key = 2;
+}
+
+message GetObjectResponse {
+  ObjectInfo object = 1;
+  bytes content = 2;
+}
+
+// DeleteObjectRequest deletes an object; deleting a missing object succeeds.
+message DeleteObjectRequest {
+  string bucket = 1;
+  string key = 2;
+}
+
+message DeleteObjectResponse {}
+
+// CreateSignedURLRequest issues a signed URL against the path-style S3 endpoint /s3/{bucket}/{key}.
+message CreateSignedURLRequest {
+  string bucket = 1;
+  string key = 2;
+  // method is "GET" (default), "HEAD", or "PUT".
+  string method = 3;
+  // expires_seconds defaults to 900 when 0 and must be between 1 and 604800.
+  int64 expires_seconds = 4;
+  // content_type is signed into the URL for PUT requests and ignored for GET/HEAD.
+  string content_type = 5;
+  // content_length, when positive, is the exact Content-Length required on PUT
+  // uploads and is signed into the URL. It is ignored for GET/HEAD.
+  int64 content_length = 6;
+}
+
+message CreateSignedURLResponse {
+  string url = 1;
+  // expires_at is an RFC3339Nano UTC timestamp.
+  string expires_at = 2;
+}
+
+service S3Service {
+  rpc ListBuckets(ListBucketsRequest) returns (ListBucketsResponse);
+  rpc ListObjects(ListObjectsRequest) returns (ListObjectsResponse);
+  rpc PutObject(PutObjectRequest) returns (PutObjectResponse);
+  rpc GetObject(GetObjectRequest) returns (GetObjectResponse);
+  rpc DeleteObject(DeleteObjectRequest) returns (DeleteObjectResponse);
+  rpc CreateSignedURL(CreateSignedURLRequest) returns (CreateSignedURLResponse);
+}

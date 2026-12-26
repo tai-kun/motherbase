@@ -1,0 +1,29 @@
+.secretPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-m);
+  background: var(--color-warning-soft);
+}
+
+.secretHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.secretActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.secretError {
+  color: var(--color-danger);
+  font-size: 12px;
+}

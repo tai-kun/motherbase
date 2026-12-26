@@ -1,0 +1,35 @@
+{
+  "name": "motherbase",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "workspaces": [
+    "packages/api",
+    "apps/web"
+  ],
+  "type": "module",
+  "scripts": {
+    "prepare": "vp config --no-agent"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@bufbuild/buf": "catalog:",
+    "@bufbuild/protoc-gen-es": "catalog:",
+    "@cloudflare/oxlint-config": "0.3.0",
+    "@tai-kun/vp-lint-plugins": "0.0.12",
+    "@tsconfig/node24": "24.0.6",
+    "@tsconfig/strictest": "2.0.9",
+    "@types/node": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "npm-check-updates": "23.1.1",
+    "playwright": "catalog:",
+    "publint": "0.3.25",
+    "skills": "1.11.0",
+    "typescript": "7.0.2",
+    "vite-plus": "catalog:",
+    "workerd": "1.20261217.1"
+  },
+  "engines": {
+    "node": "^22.24.0 || ^24.24.0 || ^26.15.0 || >=27.0.0"
+  }
+}

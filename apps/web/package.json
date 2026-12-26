@@ -1,0 +1,35 @@
+{
+  "name": "@motherbase/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MotherBase の Web UI です。",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview"
+  },
+  "dependencies": {
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/lang-yaml": "6.1.4",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@connectrpc/connect": "catalog:",
+    "@connectrpc/connect-web": "catalog:",
+    "@motherbase/api": "workspace:*",
+    "@solidjs/web": "catalog:",
+    "codemirror": "6.0.2",
+    "solid-js": "catalog:"
+  },
+  "devDependencies": {
+    "@bufbuild/protobuf": "catalog:",
+    "@solidjs/vite-plugin": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "happy-dom": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

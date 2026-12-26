@@ -1,0 +1,73 @@
+syntax = "proto3";
+
+package motherbase.v1;
+
+option go_package = "github.com/tai-kun/motherbase/gen/go/motherbase/v1;motherbasev1";
+
+// ConfigRevision is a revision of the canonical YAML configuration.
+message ConfigRevision {
+  int64 revision = 1;
+  string yaml = 2;
+  string updated_at = 3;
+  string message = 4;
+  string etag = 5;
+}
+
+message GetConfigRequest {}
+
+message GetConfigResponse {
+  ConfigRevision config = 1;
+}
+
+message PushConfigRequest {
+  string yaml = 1;
+  string message = 2;
+  // artifact_digests maps workload names to expected artifact SHA-256 hex digests.
+  map<string, string> artifact_digests = 3;
+  // base_revision is an optimistic concurrency check; 0 skips the check and a mismatch conflicts.
+  int64 base_revision = 4;
+  // force bypasses only the base_revision conflict check; it does not bypass deletion protection.
+  bool force = 5;
+  // force_delete_protected permits removing or disabling deletion protection for protected databases.
+  bool force_delete_protected = 6;
+}
+
+message ConfigChange {
+  // kind is "add", "remove", or "change".
+  string kind = 1;
+  string path = 2;
+  string summary = 3;
+  string before = 4;
+  string after = 5;
+}
+
+message PushConfigResponse {
+  ConfigRevision config = 1;
+  bool changed = 2;
+  repeated ConfigChange changes = 3;
+  string diff = 4;
+}
+
+message DiffConfigRequest {
+  string yaml = 1;
+}
+
+message DiffConfigResponse {
+  bool valid = 1;
+  repeated string errors = 2;
+  repeated ConfigChange changes = 3;
+  string diff = 4;
+}
+
+message GetSchemaRequest {}
+
+message GetSchemaResponse {
+  string schema_json = 1;
+}
+
+service ConfigService {
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  rpc PushConfig(PushConfigRequest) returns (PushConfigResponse);
+  rpc DiffConfig(DiffConfigRequest) returns (DiffConfigResponse);
+  rpc GetSchema(GetSchemaRequest) returns (GetSchemaResponse);
+}

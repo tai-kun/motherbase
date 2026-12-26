@@ -20,7 +20,7 @@
 | **認証（Passkey / OIDC）** | **`go-webauthn/webauthn`** + `coreos/go-oidc` | FIDO2 / Passkey 準拠の自前認証およびエンドユーザー向け認証 BaaS の核 |
 | **認可（RBAC / ACL）** | **`casbin/casbin`** | チーム RBAC と「アプリケーション間通信の許可制 ACL」を宣言的ポリシーで一元評価 |
 | **Isolate 向け Cron** | **`robfig/cron/v3`** | Isolate 向け定期実行トリガーのスケジューリング（Pod 向けは k3s `CronJob` に委譲） |
-| **CLI / Config / Schema** | **`kong`** + `pelletier/go-toml/v2` + `invopop/jsonschema` | `mb` CLI、TOML パース、エディタ補完用の JSON Schema 自動生成 |
+| **CLI / Config / Schema** | **`kong`** + `gopkg.in/yaml.v3` + `invopop/jsonschema` | `mb` CLI、`motherbase.yaml` の YAML パース、エディタ補完用の JSON Schema 自動生成 |
 | **観測性（ログ / トレース）** | 標準 `log/slog` + **OpenTelemetry Go SDK** | 構造化ログと軽量分散トレースを収集し、内部 SQLite 経由で Web UI に可視化 |
 | **インメモリ KVS** | Go 組み込み実装（Sharded Map + TTL Heap） | 単一ノード専用のため外部プロセス不要。分散リース・冪等性キーをゼロ遅延で統合 |
 
@@ -36,7 +36,7 @@
 | **デザインシステム** | **Adobe Spectrum 2** | 情報密度の高い開発者向け管理画面に適した一貫性のあるデザイン言語・トークン体系 |
 | **ルーティング・状態・データ** | **TanStack Solid 群**（Router / Query / Table / Virtual / Form / Hotkeys / Pacer / DB / Store / Devtools） | 型安全ルーティング、仮想スクロール、複雑設定フォーム、キーボードショートカット、debounce/batching、クライアント側ライブクエリまで TanStack 資産を最大限活用 |
 | **API クライアント** | **`@connectrpc/connect-web`** | バックエンドの ConnectRPC と完全型同期 |
-| **コード / SQL / Config エディタ** | **CodeMirror 6** | 軽量バンドルで SQL・TOML・JSON のシンタックスハイライト・補完を提供 |
+| **コード / SQL / Config エディタ** | **CodeMirror 6** | 軽量バンドルで SQL・YAML・JSON のシンタックスハイライト・補完を提供 |
 | **トポロジー図（グラフ UI）** | **`@dschz/solid-flow`** + **`elkjs`** | `@xyflow/system` ベースの SolidJS ポート＋自動レイアウトで許可制通信・Binding 依存図を描画 |
 | **メトリクス可視化** | **`uPlot`**（**`@dschz/solid-uplot`**） | 超軽量・高フレームレートでホスト監視・レイテンシの時系列グラフを描画 |
 
