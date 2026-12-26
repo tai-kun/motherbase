@@ -15,7 +15,12 @@ type credentials struct {
 	BootstrapToken string
 }
 
-const placeholderSecretValue = "<generated-at-install>"
+const (
+	placeholderSecretValue = "<generated-at-install>"
+	hostProcVolumeName     = "host-proc"
+	hostProcMountPath      = "/host/proc"
+	hostProcEnvName        = "MOTHERBASE_HOST_PROC_ROOT"
+)
 
 func placeholderCredentials() credentials {
 	return credentials{
@@ -422,6 +427,7 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 			envValue("MOTHERBASE_NAMESPACE", opts.Namespace),
 			envValue("MOTHERBASE_IMAGE", opts.Image),
 			envValue("MOTHERBASE_PUBLIC_URL", controlPublicURL(opts)),
+			envValue(hostProcEnvName, hostProcMountPath),
 			envValue("TMPDIR", "/tmp"),
 			envSecret("MOTHERBASE_MASTER_KEY", "master-key"),
 			envSecret("MOTHERBASE_INTERNAL_SECRET", "internal-secret"),
@@ -435,6 +441,7 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 		"volumeMounts": []map[string]any{
 			{"name": "motherbase-data", "mountPath": "/var/lib/motherbase"},
 			{"name": "tmp", "mountPath": "/tmp"},
+			{"name": hostProcVolumeName, "mountPath": hostProcMountPath, "readOnly": true},
 		},
 		"securityContext": containerSecurityContext(1000),
 		"resources":       resourceRequirements("500m", "512Mi", "1", "1Gi"),
@@ -454,6 +461,13 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 			{
 				"name":     "tmp",
 				"emptyDir": map[string]any{"sizeLimit": "256Mi"},
+			},
+			{
+				"name": hostProcVolumeName,
+				"hostPath": map[string]any{
+					"path": "/proc",
+					"type": "Directory",
+				},
 			},
 		},
 	}

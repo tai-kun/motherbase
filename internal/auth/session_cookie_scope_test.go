@@ -203,7 +203,7 @@ func TestCookieCSRFRequiresAdminHostOrigin(t *testing.T) {
 	pair := auth.CookieName + "=" + session.Value
 
 	authenticate := func(host, origin string) principal.Principal {
-		req := httptest.NewRequest(http.MethodPost, "http://"+host+"/motherbase.v1.AuthService/Logout", nil)
+		req := httptest.NewRequest(http.MethodPost, "http://"+host+"/motherbase.v1.AuthService/Logout", http.NoBody)
 		req.Host = host
 		req.Header.Set("Cookie", pair)
 		req.Header.Set("Origin", origin)

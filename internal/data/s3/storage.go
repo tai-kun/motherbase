@@ -492,6 +492,98 @@ func readDirRoot(root *os.Root) ([]os.DirEntry, error) {
 	return entries, closeErr
 }
 
+func purgeBucketDir(ctx context.Context, rootDir, bucket string) error {
+	parent, err := os.OpenRoot(rootDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	bucketRoot, err := parent.OpenRoot(bucket)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	entries, readErr := readDirRoot(bucketRoot)
+	if readErr != nil {
+		_ = bucketRoot.Close()
+		return readErr
+	}
+	var errs []error
+	for _, entry := range entries {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			errs = append(errs, ctxErr)
+			break
+		}
+		name := entry.Name()
+		var removeErr error
+		if entry.IsDir() {
+			removeErr = bucketRoot.RemoveAll(name)
+		} else {
+			removeErr = bucketRoot.Remove(name)
+		}
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			errs = append(errs, removeErr)
+		}
+	}
+	if syncErr := syncRoot(bucketRoot); syncErr != nil {
+		errs = append(errs, syncErr)
+	}
+	if closeErr := bucketRoot.Close(); closeErr != nil {
+		errs = append(errs, closeErr)
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if err := parent.Remove(bucket); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return syncRoot(parent)
+}
+
+// PurgeBucket removes all object files and metadata for bucket. It is
+// idempotent and leaves other buckets and service state untouched.
+func (s *Service) PurgeBucket(ctx context.Context, bucket string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !safeBucketName(bucket) {
+		return fmt.Errorf("s3: invalid bucket name")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := purgeBucketDir(ctx, s.metaDir, bucket); err != nil {
+		s.usageInitialized = false
+		return fmt.Errorf("purge s3 metadata for bucket %q: %w", bucket, err)
+	}
+	if err := purgeBucketDir(ctx, s.objectDir, bucket); err != nil {
+		s.usageInitialized = false
+		return fmt.Errorf("purge s3 objects for bucket %q: %w", bucket, err)
+	}
+	if s.usageInitialized {
+		used := s.bucketUsage[bucket]
+		delete(s.bucketUsage, bucket)
+		s.totalUsage -= used
+		if s.totalUsage < 0 {
+			s.totalUsage = 0
+		}
+	} else {
+		delete(s.bucketUsage, bucket)
+	}
+	s.markBucketPurged(bucket)
+	return nil
+}
+
 // GCOrphans removes unreferenced object generation files left behind by
 // interrupted writes. It snapshots per-bucket file lists under a read lock and
 // performs removals without holding the service lock.

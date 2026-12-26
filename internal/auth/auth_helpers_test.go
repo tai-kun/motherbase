@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -106,19 +105,30 @@ func newAuthEnv(t *testing.T, mutate func(*auth.Options, *configspec.Spec)) *aut
 	env.jar = jar
 	hc := *env.server.Client()
 	hc.Jar = jar
-	hc.Transport = originTransport{base: hc.Transport, origin: testOrigin(t, env.server.URL)}
+	hc.Transport = originTransport{base: hc.Transport, origin: authTestAdminOrigin, host: authTestAdminHost}
 	env.httpClient = &hc
 	env.client = motherbasev1connect.NewAuthServiceClient(&hc, env.server.URL)
 	return env
 }
 
+// authTestAdminHost is the default admin host (contract: admin_host/PublicURL
+// unset resolves to localhost) used by cookie-authenticated test clients.
+const (
+	authTestAdminHost   = "localhost"
+	authTestAdminOrigin = "http://" + authTestAdminHost
+)
+
 type originTransport struct {
 	base   http.RoundTripper
 	origin string
+	host   string
 }
 
 func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
+	if t.host != "" {
+		clone.Host = t.host
+	}
 	if clone.Header.Get("Origin") == "" {
 		clone.Header.Set("Origin", t.origin)
 	}
@@ -127,15 +137,6 @@ func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		base = http.DefaultTransport
 	}
 	return base.RoundTrip(clone)
-}
-
-func testOrigin(t *testing.T, rawURL string) string {
-	t.Helper()
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		t.Fatalf("url.Parse(%q) error = %v", rawURL, err)
-	}
-	return parsed.Scheme + "://" + parsed.Host
 }
 
 func (e *authEnv) setSpec(spec *configspec.Spec) {
@@ -164,7 +165,7 @@ func (e *authEnv) setupAdmin() (user *motherbasev1.User, setCookie string) {
 func newRawClient(env *authEnv) motherbasev1connect.AuthServiceClient {
 	hc := *env.server.Client()
 	hc.Jar = nil
-	hc.Transport = originTransport{base: hc.Transport, origin: testOrigin(env.t, env.server.URL)}
+	hc.Transport = originTransport{base: hc.Transport, origin: authTestAdminOrigin, host: authTestAdminHost}
 	return motherbasev1connect.NewAuthServiceClient(&hc, env.server.URL)
 }
 

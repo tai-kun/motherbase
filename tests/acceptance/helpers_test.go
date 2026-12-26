@@ -86,6 +86,7 @@ type testEnv struct {
 	t              *testing.T
 	srv            *control.Server
 	baseURL        string
+	adminBaseURL   string
 	internalSecret string
 	bootstrapToken string
 	httpServer     *http.Server
@@ -115,6 +116,15 @@ func startEnv(t *testing.T, cfg *envConfig) *testEnv {
 		t.Fatalf("net.Listen() error = %v", err)
 	}
 	baseURL := "http://" + listener.Addr().String()
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		_ = listener.Close()
+		t.Fatalf("net.SplitHostPort() error = %v", err)
+	}
+	adminBaseURL := "http://localhost:" + port
+	// Pin the admin-host resolution (contract path 2: MOTHERBASE_PUBLIC_URL) to
+	// localhost so management-plane clients (Host: localhost) reach the API.
+	t.Setenv("MOTHERBASE_PUBLIC_URL", adminBaseURL)
 	opts := control.Options{
 		DataDir:         cfg.DataDir,
 		InternalSecret:  cfg.InternalSecret,
@@ -142,6 +152,7 @@ func startEnv(t *testing.T, cfg *envConfig) *testEnv {
 		t:              t,
 		srv:            srv,
 		baseURL:        baseURL,
+		adminBaseURL:   adminBaseURL,
 		internalSecret: cfg.InternalSecret,
 		bootstrapToken: cfg.BootstrapToken,
 		httpServer:     httpServer,
@@ -167,15 +178,19 @@ func (e *testEnv) shutdown() {
 	})
 }
 
-type originTransport struct {
-	base   http.RoundTripper
-	origin string
+// acceptanceAdminHost is the default admin host (contract: admin_host unset
+// resolves to localhost) used by management-plane test clients.
+const acceptanceAdminHost = "localhost"
+
+type adminHostTransport struct {
+	base http.RoundTripper
 }
 
-func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t adminHostTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
+	clone.Host = acceptanceAdminHost
 	if clone.Header.Get("Origin") == "" {
-		clone.Header.Set("Origin", t.origin)
+		clone.Header.Set("Origin", "http://"+acceptanceAdminHost)
 	}
 	base := t.base
 	if base == nil {
@@ -211,6 +226,11 @@ func newAPIClients(baseURL, token string, httpClient *http.Client) *apiClients {
 			Transport: &http.Transport{DisableKeepAlives: true},
 		}
 	}
+	httpClient = &http.Client{
+		Timeout:   httpClient.Timeout,
+		Jar:       httpClient.Jar,
+		Transport: adminHostTransport{base: httpClient.Transport},
+	}
 	if token != "" {
 		httpClient = &http.Client{
 			Timeout:   httpClient.Timeout,
@@ -237,9 +257,8 @@ func (e *testEnv) setupAdmin() *apiClients {
 	cookieHTTP := &http.Client{
 		Jar:     jar,
 		Timeout: 20 * time.Second,
-		Transport: originTransport{
-			base:   &http.Transport{DisableKeepAlives: true},
-			origin: e.baseURL,
+		Transport: adminHostTransport{
+			base: &http.Transport{DisableKeepAlives: true},
 		},
 	}
 	e.cookies = newAPIClients(e.baseURL, "", cookieHTTP)
