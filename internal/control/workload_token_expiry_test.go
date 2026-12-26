@@ -56,7 +56,7 @@ func (c *testClock) Set(now time.Time) {
 	c.mu.Unlock()
 }
 
-func workloadTokenRequest(t *testing.T, method, url, token string) (int, []byte) {
+func workloadTokenRequest(t *testing.T, method, url, token string) (status int, body []byte) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), method, url, http.NoBody)
 	if err != nil {
@@ -70,16 +70,16 @@ func workloadTokenRequest(t *testing.T, method, url, token string) (int, []byte)
 	defer func() {
 		_ = resp.Body.Close()
 	}()
-	body, err := io.ReadAll(resp.Body)
+	body, err = io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatalf("read response body: %v", err)
 	}
 	return resp.StatusCode, body
 }
 
-func setupTokenExpiryEnv(t *testing.T) (*testEnv, string) {
+func setupTokenExpiryEnv(t *testing.T) (env *testEnv, token string) {
 	t.Helper()
-	env := newTestEnv(t, func(o *Options) {
+	env = newTestEnv(t, func(o *Options) {
 		// In-cluster contract: the control plane URL served to workloads is
 		// the internal HTTPS service name (see app.ParseControlOptions).
 		o.ControlPlaneURL = "https://motherbase-control"
@@ -90,7 +90,8 @@ func setupTokenExpiryEnv(t *testing.T) (*testEnv, string) {
 		t.Fatalf("upload worker artifact error = %v", err)
 	}
 	env.mustPush(tokenExpiryWorkloadConfigYAML, map[string]string{"worker": artifact.GetDigest()})
-	return env, workloadBootstrapTokenFromManifest(t, env, "worker")
+	token = workloadBootstrapTokenFromManifest(t, env, "worker")
+	return env, token
 }
 
 func TestWorkloadBootstrapTokenHasLifetimeAndFailsClosed(t *testing.T) {
