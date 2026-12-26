@@ -121,19 +121,11 @@ func Serve(ctx context.Context, opts ServerOptions) error { //nolint:gocritic //
 		if port := resolvedPort(listener, opts.Addr); port > 0 {
 			acmeRuntime.configureChallengePorts(port)
 		}
-		if manageErr := acmeRuntime.magic.ManageSync(ctx, opts.TLS.Domains); manageErr != nil {
-			_ = listener.Close()
-			return fmt.Errorf("gateway: acme certificate management: %w", manageErr)
-		}
 		tlsConfig = acmeRuntime.tlsConfig
 		handler = acmeRuntime.HTTPChallengeHandler(handler)
-	}
-	if tlsConfig != nil {
-		if acmeRuntime != nil {
-			listener = newHTTPOrTLSListener(listener, tlsConfig)
-		} else {
-			listener = tls.NewListener(listener, tlsConfig)
-		}
+		listener = newHTTPOrTLSListener(listener, tlsConfig)
+	} else if tlsConfig != nil {
+		listener = tls.NewListener(listener, tlsConfig)
 	}
 
 	maxHeaderBytes := opts.MaxHeaderBytes
@@ -168,7 +160,24 @@ func Serve(ctx context.Context, opts ServerOptions) error { //nolint:gocritic //
 		}
 	}()
 
-	serveErr := server.Serve(listener)
+	serveErrCh := make(chan error, 1)
+	go func() {
+		serveErrCh <- server.Serve(listener)
+	}()
+	if acmeRuntime != nil {
+		// Serve is already accepting connections so ACME HTTP-01 challenges
+		// and readiness probes can reach the gateway while the order runs.
+		if manageErr := acmeRuntime.magic.ManageSync(ctx, opts.TLS.Domains); manageErr != nil {
+			shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+			if shutdownErr := server.Shutdown(shutdownCtx); shutdownErr != nil {
+				logger.Warn("gateway shutdown after ACME failure", "error", shutdownErr)
+				_ = server.Close()
+			}
+			cancel()
+			return fmt.Errorf("gateway: acme certificate management: %w", manageErr)
+		}
+	}
+	serveErr := <-serveErrCh
 	close(done)
 	<-shutdownDone
 	if errors.Is(serveErr, http.ErrServerClosed) {

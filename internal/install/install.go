@@ -712,7 +712,11 @@ func (i *Installer) installIntoK3d(ctx context.Context, opts *Options) error {
 	}
 	url := publicURL(opts)
 	workload := workloadURL(opts)
-	if _, err := fmt.Fprintf(i.Out, "MotherBase installed.\nURL: %s\nAdmin URL: %s\nWorkload URL: %s\nACME/TLS: host port 443 is published to the gateway (configure gateway.tls.mode=acme, then restart control)\nConfigure CLI: export MOTHERBASE_API_URL=%s\nBootstrap token: %s (shown once; store it securely)\n", url, url, workload, url, creds.BootstrapToken); err != nil {
+	summary := fmt.Sprintf("MotherBase installed.\nURL: %s\nAdmin URL: %s\nWorkload URL: %s\nConfigure CLI: export MOTHERBASE_API_URL=%s\nBootstrap token: %s (shown once; store it securely)\n", url, url, workload, url, creds.BootstrapToken)
+	if gatewayTLSEnabled(opts) {
+		summary = fmt.Sprintf("MotherBase installed.\nURL: %s\nAdmin URL: %s\nWorkload URL: %s\nACME/TLS: host port 443 is published to the gateway (gateway.tls is seeded at install; TLS setting changes require a restart or redeploy)\nConfigure CLI: export MOTHERBASE_API_URL=%s\nBootstrap token: %s (shown once; store it securely)\n", url, url, workload, url, creds.BootstrapToken)
+	}
+	if _, err := fmt.Fprint(i.Out, summary); err != nil {
 		return fmt.Errorf("write install summary: %w", err)
 	}
 	return nil
