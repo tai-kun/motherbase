@@ -36,7 +36,7 @@ func bucketPurgeSpec() *configspec.Spec {
 
 type bucketPurgeAuthorizer struct{}
 
-func (bucketPurgeAuthorizer) Can(p principal.Principal, _ string, action string) bool {
+func (bucketPurgeAuthorizer) Can(p principal.Principal, _ string, action string) bool { //nolint:gocritic // Interface method signature uses value Principal.
 	if p.Kind != principal.KindSession || p.Role != principal.RoleAdmin {
 		return false
 	}
@@ -45,9 +45,9 @@ func (bucketPurgeAuthorizer) Can(p principal.Principal, _ string, action string)
 
 func (bucketPurgeAuthorizer) CanInvoke(string, string, string, string) bool { return false }
 
-func newBucketPurgeService(t *testing.T, spec *configspec.Spec) (*s3.Service, string) {
+func newBucketPurgeService(t *testing.T, spec *configspec.Spec) (svc *s3.Service, dataDir string) {
 	t.Helper()
-	dataDir := t.TempDir()
+	dataDir = t.TempDir()
 	svc, err := s3.New(s3.Options{
 		DataDir:   dataDir,
 		Spec:      func() *configspec.Spec { return spec },
