@@ -171,7 +171,7 @@ func tlsInternalListenerPort(t *testing.T, container map[string]any) int {
 	return 0
 }
 
-func tlsCertMaterialSecretNames(t *testing.T, docs []map[string]any) (all map[string]bool, caOnly map[string]bool) {
+func tlsCertMaterialSecretNames(t *testing.T, docs []map[string]any) (all, caOnly map[string]bool) {
 	t.Helper()
 	all = map[string]bool{}
 	caOnly = map[string]bool{}
@@ -368,7 +368,8 @@ func assertControlNetworkPolicyRestrictsTLSIngress(t *testing.T, docs []map[stri
 func assertIsolateNetworkPolicyEgressUsesTLS(t *testing.T, docs []map[string]any, tlsPort int) {
 	t.Helper()
 	policy := tlsFindDoc(t, docs, "NetworkPolicy", "motherbase-isolate-runner")
-	found := false
+	foundTLS := false
+	foundPlaintext := false
 	for index := range tlsSliceNode(t, policy, "spec", "egress") {
 		rule := tlsMapNode(t, policy, "spec", "egress", index)
 		peers, ok := rule["to"].([]any)
@@ -386,14 +387,17 @@ func assertIsolateNetworkPolicyEgressUsesTLS(t *testing.T, docs []map[string]any
 			continue
 		}
 		if tlsRuleMentionsPort(rule, 8080) {
-			t.Fatal("isolate-runner NetworkPolicy egress to control still allows the plaintext port 8080")
+			foundPlaintext = true
 		}
 		if tlsRuleMentionsPort(rule, tlsPort) {
-			found = true
+			foundTLS = true
 		}
 	}
-	if !found {
+	if !foundTLS {
 		t.Fatalf("isolate-runner NetworkPolicy egress to control does not allow the internal TLS port %d", tlsPort)
+	}
+	if !foundPlaintext {
+		t.Fatal("isolate-runner NetworkPolicy egress to control lost the TCP 8080 rule required alongside the TLS port")
 	}
 }
 

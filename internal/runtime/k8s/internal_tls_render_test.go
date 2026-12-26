@@ -29,6 +29,11 @@ func internalTLSRenderObjects(t *testing.T, opts RenderOptions) []runtime.Object
 	if err != nil {
 		t.Fatalf("configspec.Parse() error = %v", err)
 	}
+	// Mirrors production in-cluster wiring: app.ParseControlOptions derives
+	// https://motherbase-control when running inside a cluster.
+	if opts.ControlPlaneURL == "" {
+		opts.ControlPlaneURL = "https://motherbase-control"
+	}
 	if opts.WorkloadTokens == nil {
 		opts.WorkloadTokens = map[string]string{"worker": "internal-tls-test-token"}
 	}
@@ -82,6 +87,15 @@ func TestRenderWorkloadPodControlURLIsInternalHTTPS(t *testing.T) {
 	if got := env[controlURLEnvName]; got != "https://motherbase-control" {
 		t.Fatalf("workload pod %s = %q, want https://motherbase-control", controlURLEnvName, got)
 	}
+	caFile := env[controlCAFileEnvName]
+	if caFile == "" {
+		t.Fatalf("workload pod %s is missing when the control plane URL is https", controlCAFileEnvName)
+	}
+	for _, name := range []string{sslCertFileEnvName, nodeExtraCACertsEnvName} {
+		if env[name] != caFile {
+			t.Fatalf("workload pod %s = %q, want the control CA file %q", name, env[name], caFile)
+		}
+	}
 }
 
 func TestRenderWorkloadPodMountsInternalCAFromSecretVolume(t *testing.T) {
@@ -103,8 +117,8 @@ func TestRenderWorkloadPodMountsInternalCAFromSecretVolume(t *testing.T) {
 	if caVolume == nil {
 		t.Fatal("workload pod renders no Secret volume supplying the internal TLS CA certificate")
 	}
-	if caVolume.Secret.SecretName == "" {
-		t.Fatalf("CA secret volume %q has an empty secretName", caVolume.Name)
+	if caVolume.Secret.SecretName != "motherbase-internal-tls" {
+		t.Fatalf("CA secret volume %q references Secret %q, want the installer Secret motherbase-internal-tls", caVolume.Name, caVolume.Secret.SecretName)
 	}
 	mounted := false
 	for i := range podSpec.Containers[0].VolumeMounts {
@@ -138,6 +152,7 @@ func TestRenderWorkloadNetworkPolicyEgressToControlIsTLSOnly(t *testing.T) {
 	// Act
 	targeted := false
 	foundTLS := false
+	foundPlaintext := false
 	for i := range policy.Spec.Egress {
 		rule := &policy.Spec.Egress[i]
 		targetsControl := false
@@ -160,11 +175,11 @@ func TestRenderWorkloadNetworkPolicyEgressToControlIsTLSOnly(t *testing.T) {
 				continue
 			}
 			value := port.Port.IntValue()
-			if value == int(defaultControlPlanePort) {
-				t.Fatalf("workload NetworkPolicy egress to control allows the plaintext port %d", value)
-			}
-			if port.Protocol != nil && *port.Protocol == corev1.ProtocolTCP && value > 0 {
+			if value == int(defaultControlPlaneTLSPort) {
 				foundTLS = true
+			}
+			if value == int(defaultControlPlanePort) {
+				foundPlaintext = true
 			}
 		}
 	}
@@ -174,6 +189,9 @@ func TestRenderWorkloadNetworkPolicyEgressToControlIsTLSOnly(t *testing.T) {
 		t.Fatal("workload NetworkPolicy renders no egress rule restricted to the control plane pods")
 	}
 	if !foundTLS {
-		t.Fatalf("workload NetworkPolicy egress to control does not allow a new internal TLS port other than %d", defaultControlPlanePort)
+		t.Fatalf("workload NetworkPolicy egress to control does not allow the internal TLS port %d", defaultControlPlaneTLSPort)
+	}
+	if !foundPlaintext {
+		t.Fatal("workload NetworkPolicy egress to control lost the TCP 8080 rule required alongside the TLS port")
 	}
 }

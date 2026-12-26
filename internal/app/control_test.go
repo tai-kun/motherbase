@@ -389,9 +389,10 @@ func TestParseControlOptionsDerivedURLs(t *testing.T) {
 		{
 			name:              "in cluster",
 			env:               map[string]string{"KUBERNETES_SERVICE_HOST": "10.0.0.1"},
-			wantControlURL:    "http://motherbase-control",
-			wantPublicURL:     "http://motherbase-control",
+			wantControlURL:    "https://motherbase-control",
+			wantPublicURL:     "https://motherbase-control",
 			wantIsolateRunURL: "http://motherbase-isolate-runner:8082",
+			wantSecureCookies: true,
 		},
 		{
 			name:              "in cluster explicit control url",

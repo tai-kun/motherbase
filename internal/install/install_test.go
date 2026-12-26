@@ -414,10 +414,26 @@ func TestRenderManifestsResources(t *testing.T) {
 
 	controlNP := findDoc(t, docs, "NetworkPolicy", "motherbase-control")
 	controlIngress := lookupSlice(t, controlNP, "spec", "ingress")
-	if len(controlIngress) != 1 || lookup(controlIngress[0], "from") != nil ||
+	if len(controlIngress) != 2 ||
+		lookup(controlIngress[0], "from") != nil ||
+		len(lookupSlice(t, controlIngress[0], "ports")) != 1 ||
 		lookupString(t, controlIngress[0], "ports", "0", "protocol") != "TCP" ||
 		lookupInt(t, controlIngress[0], "ports", "0", "port") != 8080 {
-		t.Fatalf("control ingress rules = %#v, want all sources on TCP 8080 only", controlIngress)
+		t.Fatalf("control ingress rules = %#v, want all sources on TCP 8080 plus a restricted TCP 8443 rule", controlIngress)
+	}
+	restrictedTLSIngress, ok := controlIngress[1].(map[string]any)
+	if !ok {
+		t.Fatalf("control ingress[1] is not a map: %#v", controlIngress[1])
+	}
+	if len(lookupSlice(t, restrictedTLSIngress, "from")) != 2 ||
+		lookupString(t, restrictedTLSIngress, "from", "0", "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") != "custom-ns" ||
+		lookupString(t, restrictedTLSIngress, "from", "0", "podSelector", "matchLabels", "app.kubernetes.io/component") != "isolate-runner" ||
+		lookupString(t, restrictedTLSIngress, "from", "1", "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") != "custom-ns" ||
+		lookupString(t, restrictedTLSIngress, "from", "1", "podSelector", "matchLabels", "app.kubernetes.io/component") != "workload" ||
+		len(lookupSlice(t, restrictedTLSIngress, "ports")) != 1 ||
+		lookupString(t, restrictedTLSIngress, "ports", "0", "protocol") != "TCP" ||
+		lookupInt(t, restrictedTLSIngress, "ports", "0", "port") != 8443 {
+		t.Fatalf("control TLS ingress rule = %#v, want isolate-runner and workload pods only on TCP 8443", restrictedTLSIngress)
 	}
 	controlEgress := lookupSlice(t, controlNP, "spec", "egress")
 	if len(controlEgress) != 2 {
@@ -1102,8 +1118,17 @@ func TestInstallerDryRunMakesNoRunnerCalls(t *testing.T) {
 		t.Fatalf("dry-run output missing clear secret placeholder")
 	}
 	docs := parseDocs(t, out.Bytes())
-	if len(docs) != 14 {
-		t.Fatalf("dry-run document count = %d, want 14", len(docs))
+	if len(docs) != 15 {
+		t.Fatalf("dry-run document count = %d, want 15", len(docs))
+	}
+	internalTLS := findDoc(t, docs, "Secret", "motherbase-internal-tls")
+	if lookupString(t, internalTLS, "type") != "kubernetes.io/tls" {
+		t.Fatalf("dry-run internal TLS secret type = %#v, want kubernetes.io/tls", lookup(internalTLS, "type"))
+	}
+	for _, key := range []string{"tls.crt", "tls.key", "ca.crt"} {
+		if got := lookupString(t, internalTLS, "stringData", key); got != placeholderSecretValue {
+			t.Fatalf("dry-run internal TLS secret stringData %s = %q, want placeholder %q", key, got, placeholderSecretValue)
+		}
 	}
 	ingress := findDoc(t, docs, "Ingress", "motherbase")
 	hosts := map[string]bool{}

@@ -46,6 +46,16 @@ func workloadBootstrapTokenFromManifest(t *testing.T, env *testEnv, workload str
 	return token
 }
 
+// Set moves the fake clock to an absolute time. The workload bootstrap token
+// lifetime is anchored at the config revision UpdatedAt recorded by the store
+// with the real wall clock (not injectable), so expiry tests align the fake
+// clock to real time and advance it past the fixed TTL.
+func (c *testClock) Set(now time.Time) {
+	c.mu.Lock()
+	c.now = now
+	c.mu.Unlock()
+}
+
 func workloadTokenRequest(t *testing.T, method, url, token string) (int, []byte) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), method, url, http.NoBody)
@@ -69,7 +79,11 @@ func workloadTokenRequest(t *testing.T, method, url, token string) (int, []byte)
 
 func setupTokenExpiryEnv(t *testing.T) (*testEnv, string) {
 	t.Helper()
-	env := newTestEnv(t)
+	env := newTestEnv(t, func(o *Options) {
+		// In-cluster contract: the control plane URL served to workloads is
+		// the internal HTTPS service name (see app.ParseControlOptions).
+		o.ControlPlaneURL = "https://motherbase-control"
+	})
 	env.setupAdmin()
 	artifact, err := env.upload(env.admin, "worker", "worker.js", "text/javascript", []byte("worker"))
 	if err != nil {
@@ -82,6 +96,9 @@ func setupTokenExpiryEnv(t *testing.T) (*testEnv, string) {
 func TestWorkloadBootstrapTokenHasLifetimeAndFailsClosed(t *testing.T) {
 	// Arrange
 	env, token := setupTokenExpiryEnv(t)
+	// Align the fake clock with the real wall clock used by the store when
+	// recording the config revision the token was minted under.
+	env.clock.Set(time.Now().UTC())
 	bootstrapURL := env.baseURL + protocol.PodBootstrapPath("worker")
 	refreshURL := env.baseURL + protocol.PodRefreshPath("worker")
 
@@ -112,7 +129,7 @@ func TestWorkloadBootstrapTokenHasLifetimeAndFailsClosed(t *testing.T) {
 
 	// Beyond the fixed lifetime the same token must be rejected for
 	// capability acquisition: fail-closed, no quiet default allow.
-	env.clock.Advance(48 * time.Hour)
+	env.clock.Advance(25 * time.Hour)
 	status, body = workloadTokenRequest(t, http.MethodGet, bootstrapURL, token)
 	if status != http.StatusUnauthorized {
 		t.Fatalf("pod bootstrap with expired token status = %d body=%s, want %d", status, body, http.StatusUnauthorized)
@@ -133,23 +150,43 @@ func TestRenderedWorkloadPodUsesInternalTLSControlURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get rendered worker deployment: %v", err)
 	}
-	got := ""
-	found := false
+	controlURL := ""
+	caFile := ""
 	for i := range deployment.Spec.Template.Spec.Containers {
 		container := &deployment.Spec.Template.Spec.Containers[i]
 		for j := range container.Env {
-			if container.Env[j].Name == "MOTHERBASE_CONTROL_URL" {
-				got = container.Env[j].Value
-				found = true
+			switch container.Env[j].Name {
+			case "MOTHERBASE_CONTROL_URL":
+				controlURL = container.Env[j].Value
+			case "MOTHERBASE_CONTROL_CA_FILE":
+				caFile = container.Env[j].Value
 			}
 		}
 	}
 
 	// Assert
-	if !found {
+	if controlURL == "" {
 		t.Fatal("rendered workload pod does not set MOTHERBASE_CONTROL_URL")
 	}
-	if got != "https://motherbase-control" {
-		t.Fatalf("rendered workload pod MOTHERBASE_CONTROL_URL = %q, want https://motherbase-control", got)
+	if controlURL != "https://motherbase-control" {
+		t.Fatalf("rendered workload pod MOTHERBASE_CONTROL_URL = %q, want https://motherbase-control", controlURL)
+	}
+	if caFile == "" {
+		t.Fatal("rendered workload pod does not set MOTHERBASE_CONTROL_CA_FILE")
+	}
+	caVolumeFound := false
+	for i := range deployment.Spec.Template.Spec.Volumes {
+		volume := &deployment.Spec.Template.Spec.Volumes[i]
+		if volume.Secret == nil || volume.Secret.SecretName != "motherbase-internal-tls" {
+			continue
+		}
+		for _, item := range volume.Secret.Items {
+			if item.Key == "ca.crt" {
+				caVolumeFound = true
+			}
+		}
+	}
+	if !caVolumeFound {
+		t.Fatal("rendered workload pod mounts no motherbase-internal-tls CA volume (key ca.crt)")
 	}
 }
