@@ -56,12 +56,16 @@ const (
 	maxRuntimeLogMessage    = 64 << 10
 	capabilityRefreshLead   = 60
 	minCapabilityRefresh    = 30
-	artifactUploadLimit     = 2
-	janitorInterval         = 5 * time.Minute
-	janitorSweepTimeout     = 30 * time.Second
-	defaultReconcileTimeout = 30 * time.Second
-	logRetention            = 30 * 24 * time.Hour
-	logPruneMaxRows         = int64(1_000_000)
+	// workloadBootstrapTokenTTL bounds the lifetime of workload bootstrap
+	// tokens: a token minted under a configuration revision stops granting
+	// capabilities 24h after that revision was recorded (fail-closed).
+	workloadBootstrapTokenTTL = 24 * time.Hour
+	artifactUploadLimit       = 2
+	janitorInterval           = 5 * time.Minute
+	janitorSweepTimeout       = 30 * time.Second
+	defaultReconcileTimeout   = 30 * time.Second
+	logRetention              = 30 * 24 * time.Hour
+	logPruneMaxRows           = int64(1_000_000)
 )
 
 // Options configures a control-plane Server.

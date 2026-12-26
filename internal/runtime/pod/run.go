@@ -3,6 +3,8 @@ package pod
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -46,9 +48,12 @@ const defaultMaxPodArtifactBytes = int64(512 << 20)
 // MOTHERBASE_BINDING_<NAME> URL of the form http://127.0.0.1:<port>/bindings/<NAME>.
 // Applications call <bindingURL>/motherbase.v1.SQLiteService/Query through the local proxy.
 type Options struct {
-	Workload         string
-	DataDir          string
-	ControlURL       string
+	Workload   string
+	DataDir    string
+	ControlURL string
+	// ControlCAFile is the PEM CA bundle used to verify the control plane's
+	// TLS certificate when ControlURL is https. Empty uses the system roots.
+	ControlCAFile    string
 	ListenAddr       string
 	ProbeListen      string
 	WorkloadToken    string
@@ -799,6 +804,13 @@ func normalizeOptions(opts *Options) error {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 10 * time.Second}
 	}
+	if strings.TrimSpace(opts.ControlCAFile) != "" {
+		client, caErr := controlCAPoolClient(opts.ControlCAFile, opts.HTTPClient.Timeout)
+		if caErr != nil {
+			return fmt.Errorf("pod: load control CA: %w", caErr)
+		}
+		opts.HTTPClient = client
+	}
 	dataDir, err := filepath.Abs(opts.DataDir)
 	if err != nil {
 		return fmt.Errorf("pod: resolve DataDir: %w", err)
@@ -823,6 +835,26 @@ func freeTCPPort() (int, error) {
 		return 0, err
 	}
 	return strconv.Atoi(portString)
+}
+
+// controlCAPoolClient returns a client whose TLS transport trusts only the CA
+// bundle at caFile, preserving the given timeout.
+func controlCAPoolClient(caFile string, timeout time.Duration) (*http.Client, error) {
+	caPEM, err := os.ReadFile(caFile) //nolint:gosec // CA path comes from the readOnly mounted Secret volume.
+	if err != nil {
+		return nil, fmt.Errorf("read control CA file: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		return nil, fmt.Errorf("control CA file %s contains no PEM certificates", caFile)
+	}
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("default transport is not *http.Transport")
+	}
+	tlsTransport := transport.Clone()
+	tlsTransport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12} //nolint:gosec // minimum TLS version is pinned explicitly
+	return &http.Client{Timeout: timeout, Transport: tlsTransport}, nil
 }
 
 func fetchBootstrap(ctx context.Context, opts *Options) (protocol.PodBootstrap, error) {
