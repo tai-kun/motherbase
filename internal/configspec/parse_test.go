@@ -1028,9 +1028,9 @@ func TestParseRejectsUnsupportedM1Features(t *testing.T) {
 			wantSub: "oci-pod runtime is not supported in M1",
 		},
 		{
-			name:    "isolate cpu limit",
-			yaml:    "project:\n  name: app\nworkloads:\n  api:\n    runtime: js-isolate\n    artifact: ./a.js\n    resources:\n      cpu: 100m\n",
-			wantSub: "CPU limits are not supported for isolate runtimes in M1",
+			name:    "wasm isolate cpu limit",
+			yaml:    "project:\n  name: app\nworkloads:\n  api:\n    runtime: wasm-isolate\n    artifact: ./a.wasm\n    resources:\n      cpu: 100m\n",
+			wantSub: "CPU limits are not supported for wasm-isolate in M1",
 		},
 		{
 			name:    "isolate egress allow",
