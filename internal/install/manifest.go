@@ -793,9 +793,13 @@ func controlServiceDoc(opts *Options) map[string]any {
 		},
 	}
 	if dedicatedInternalTLSService(opts) {
+		externalPortName := "http-443"
+		if gatewayTLSEnabled(opts) {
+			externalPortName = "https"
+		}
 		ports = append(ports,
 			map[string]any{
-				"name":       "https",
+				"name":       externalPortName,
 				"port":       controlHTTPSPort,
 				"targetPort": controlHealthPort,
 				"protocol":   "TCP",
