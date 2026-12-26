@@ -500,9 +500,10 @@ func TestRenderManifestsResources(t *testing.T) {
 	}
 	if lookupString(t, isolateEgress[1], "to", "0", "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") != "custom-ns" ||
 		lookupString(t, isolateEgress[1], "to", "0", "podSelector", "matchLabels", "app.kubernetes.io/component") != "control" ||
+		len(lookupSlice(t, isolateEgress[1], "ports")) != 1 ||
 		lookupString(t, isolateEgress[1], "ports", "0", "protocol") != "TCP" ||
-		lookupInt(t, isolateEgress[1], "ports", "0", "port") != 8080 {
-		t.Fatalf("isolate control egress rule = %#v", isolateEgress[1])
+		lookupInt(t, isolateEgress[1], "ports", "0", "port") != 8443 {
+		t.Fatalf("isolate control egress rule = %#v, want control pods only on the internal TLS port 8443", isolateEgress[1])
 	}
 }
 

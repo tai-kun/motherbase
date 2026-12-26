@@ -50,9 +50,11 @@ func resolveFreshInstallerCredentials(t *testing.T) credentials {
 	return creds
 }
 
-func TestInternalTLSSecretDistributesPublicRoots(t *testing.T) {
+func TestInternalTLSSecretDistributesInternalCA(t *testing.T) {
 	// Arrange: the installer generates the apply-time bundle for a fresh
-	// install; the Secret is the only distribution vehicle for trust material.
+	// install; the Secret is the only distribution vehicle for the internal
+	// CA (public roots are combined at pod-wrapper startup from the runtime
+	// system bundle, which differs from the mb init host).
 	creds := resolveFreshInstallerCredentials(t)
 	normalized := Options{Namespace: "custom-ns", HostPort: 8080}
 	if err := normalizeOptions(&normalized); err != nil {
@@ -63,38 +65,66 @@ func TestInternalTLSSecretDistributesPublicRoots(t *testing.T) {
 		t.Fatalf("renderManifests() error = %v", err)
 	}
 	secret := findDoc(t, parseDocs(t, rendered), "Secret", "motherbase-internal-tls")
-	var blobs []string
-	for key, encoded := range secret["data"].(map[string]any) {
-		decoded, decodeErr := base64.StdEncoding.DecodeString(encoded.(string))
-		if decodeErr != nil {
-			t.Fatalf("decode internal TLS secret key %q: %v", key, decodeErr)
-		}
-		blobs = append(blobs, string(decoded))
+	data, ok := secret["data"].(map[string]any)
+	if !ok {
+		t.Fatalf("internal TLS secret data = %#v, want base64 encoded PEM", secret["data"])
+	}
+	caEncoded, ok := data["ca.crt"].(string)
+	if !ok || caEncoded == "" {
+		t.Fatalf("internal TLS secret data keys = %v, want a ca.crt key", keysOf(data))
 	}
 
 	// Act
-	certs := tlsParseCertificatePEMs(t, blobs)
+	caDecoded, err := base64.StdEncoding.DecodeString(caEncoded)
+	if err != nil {
+		t.Fatalf("decode internal TLS secret ca.crt: %v", err)
+	}
+	caCerts := tlsParseCertificatePEMs(t, []string{string(caDecoded)})
 
-	// Assert: the trust material must contain the internal CA and at least one
-	// public-style root, so workloads keep verifying public HTTPS endpoints.
-	var internalCA *x509.Certificate
-	publicRoots := 0
-	for _, cert := range certs {
-		if cert.Subject.CommonName == "motherbase-internal-ca" {
-			internalCA = cert
+	// Assert: the distributed ca.crt is exactly the internal CA.
+	if len(caCerts) != 1 {
+		t.Fatalf("ca.crt contains %d certificates, want exactly the internal CA", len(caCerts))
+	}
+	caCert := caCerts[0]
+	if !caCert.IsCA {
+		t.Fatal("distributed ca.crt is not a CA certificate")
+	}
+	if caCert.Subject.CommonName != "motherbase-internal-ca" {
+		t.Fatalf("distributed ca.crt subject CN = %q, want motherbase-internal-ca", caCert.Subject.CommonName)
+	}
+	if err := caCert.CheckSignatureFrom(caCert); err != nil {
+		t.Fatalf("distributed ca.crt is not self-signed: %v", err)
+	}
+	// The server certificate distributed next to it chains to this CA.
+	var serverCerts []*x509.Certificate
+	for _, key := range []string{"tls.crt"} {
+		encoded, ok := data[key].(string)
+		if !ok || encoded == "" {
+			t.Fatalf("internal TLS secret data missing %q", key)
 		}
-		if cert.CheckSignatureFrom(cert) == nil &&
-			cert.Subject.CommonName != "motherbase-internal-ca" &&
-			cert.Subject.CommonName != "motherbase-control" {
-			publicRoots++
+		decoded, decodeErr := base64.StdEncoding.DecodeString(encoded)
+		if decodeErr != nil {
+			t.Fatalf("decode internal TLS secret %s: %v", key, decodeErr)
+		}
+		serverCerts = tlsParseCertificatePEMs(t, []string{string(decoded)})
+	}
+	found := false
+	for _, cert := range serverCerts {
+		if cert.Subject.CommonName == "motherbase-control" && cert.CheckSignatureFrom(caCert) == nil {
+			found = true
 		}
 	}
-	if internalCA == nil {
-		t.Fatal("internal TLS Secret does not contain the internal CA certificate (CN motherbase-internal-ca)")
+	if !found {
+		t.Fatalf("distributed server chain does not verify against the distributed internal CA (certs=%d)", len(serverCerts))
 	}
-	if publicRoots == 0 {
-		t.Fatalf("internal TLS Secret carries no public-style root besides the internal CA (certs=%v)", len(certs))
+}
+
+func keysOf(values map[string]any) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
 	}
+	return keys
 }
 
 func TestGenerateInternalTLSBundleCertificateProperties(t *testing.T) {

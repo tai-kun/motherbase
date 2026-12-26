@@ -91,10 +91,11 @@ func TestRenderWorkloadPodControlURLIsInternalHTTPS(t *testing.T) {
 	if caFile == "" {
 		t.Fatalf("workload pod %s is missing when the control plane URL is https", controlCAFileEnvName)
 	}
-	for _, name := range []string{sslCertFileEnvName, nodeExtraCACertsEnvName} {
-		if env[name] != caFile {
-			t.Fatalf("workload pod %s = %q, want the control CA file %q", name, env[name], caFile)
-		}
+	// SSL_CERT_FILE is written by the pod wrapper at startup (combined
+	// system+internal bundle); the manifest supplies the additive
+	// NODE_EXTRA_CA_CERTS for Node children.
+	if env[nodeExtraCACertsEnvName] != caFile {
+		t.Fatalf("workload pod %s = %q, want the control CA file %q", nodeExtraCACertsEnvName, env[nodeExtraCACertsEnvName], caFile)
 	}
 }
 
