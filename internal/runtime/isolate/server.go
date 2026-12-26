@@ -788,14 +788,18 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_, _ = w.Write(data)
 }
 
-// controlCAPoolClient returns a client whose TLS transport trusts only the CA
-// bundle at caFile, preserving the given timeout.
+// controlCAPoolClient returns a client whose TLS transport trusts the system
+// roots plus the internal CA bundle at caFile (additive), preserving the given
+// timeout.
 func controlCAPoolClient(caFile string, timeout time.Duration) (*http.Client, error) {
 	caPEM, err := os.ReadFile(caFile) //nolint:gosec // CA path comes from the readOnly mounted Secret volume.
 	if err != nil {
 		return nil, fmt.Errorf("read control CA file: %w", err)
 	}
-	pool := x509.NewCertPool()
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
 	if !pool.AppendCertsFromPEM(caPEM) {
 		return nil, fmt.Errorf("control CA file %s contains no PEM certificates", caFile)
 	}

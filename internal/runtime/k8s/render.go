@@ -45,7 +45,6 @@ const (
 	controlURLEnvName                  = "MOTHERBASE_CONTROL_URL"
 	controlCAFileEnvName               = "MOTHERBASE_CONTROL_CA_FILE"
 	nodeExtraCACertsEnvName            = "NODE_EXTRA_CA_CERTS"
-	sslCertFileEnvName                 = "SSL_CERT_FILE"
 	listenEnvName                      = "MOTHERBASE_LISTEN"
 	probeListenEnvName                 = "MOTHERBASE_PROBE_LISTEN"
 	memoryLimitEnvName                 = "MOTHERBASE_MEMORY_LIMIT_BYTES"
@@ -476,7 +475,9 @@ func renderContainerEnv(workload string, opts *normalizedRenderOptions, memoryLi
 		caFile := controlTLSCAMountPath + "/" + controlTLSCAFileName
 		env = append(env,
 			corev1.EnvVar{Name: controlCAFileEnvName, Value: caFile},
-			corev1.EnvVar{Name: sslCertFileEnvName, Value: caFile},
+			// NODE_EXTRA_CA_CERTS is additive for Node children; Go children
+			// get a combined system+internal CA bundle via SSL_CERT_FILE that
+			// the pod wrapper writes at startup.
 			corev1.EnvVar{Name: nodeExtraCACertsEnvName, Value: caFile},
 		)
 	}
@@ -803,10 +804,12 @@ func renderEgressRules(ctx context.Context, egress configspec.EgressPolicy, opts
 		},
 	}
 	if opts.controlPlaneTLS {
-		rules[1].Ports = append(rules[1].Ports, networkingv1.NetworkPolicyPort{
+		// Internal communication is TLS-only: workloads reach the control
+		// plane through its internal TLS port, never the plaintext port.
+		rules[1].Ports = []networkingv1.NetworkPolicyPort{{
 			Protocol: protocolPtr(corev1.ProtocolTCP),
 			Port:     portPtr(opts.controlPlaneTLSPort),
-		})
+		}}
 	}
 	switch {
 	case egress.IsDeny():
