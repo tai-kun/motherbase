@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -387,6 +388,20 @@ func bareHostname(host string) string {
 	return strings.ToLower(u.Hostname())
 }
 
+func isLoopbackHost(host string) bool {
+	name := bareHostname(host)
+	if name == "localhost" || strings.HasSuffix(name, ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(name); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+// sameHostValue compares host:port values by bare hostname. Port stripping is
+// only valid for admin-host matching (the admin plane has no fixed port);
+// CSRF Origin checks require a strict full match instead.
 func sameHostValue(a, b string) bool {
 	a = normalizeLowerHost(a)
 	b = normalizeLowerHost(b)
@@ -396,10 +411,13 @@ func sameHostValue(a, b string) bool {
 	if a == b {
 		return true
 	}
+	if isLoopbackHost(a) && isLoopbackHost(b) {
+		return true
+	}
 	return bareHostname(a) == bareHostname(b)
 }
 
-func (s *Service) csrfAdminHost() string {
+func (s *Service) adminHostOverride() string {
 	if h := normalizeLowerHost(s.currentSpec().Gateway.AdminHost); h != "" {
 		return h
 	}
@@ -414,18 +432,11 @@ func (s *Service) csrfAdminHost() string {
 	if h := urlHostLower(os.Getenv("MOTHERBASE_PUBLIC_URL")); h != "" {
 		return h
 	}
-	if h := urlHostLower(s.opts.PublicURL); h != "" {
-		return h
-	}
-	return "localhost"
+	return urlHostLower(s.opts.PublicURL)
 }
 
 func (s *Service) sameOriginRequest(r *http.Request, origin string) bool {
 	if r == nil || origin == "" {
-		return false
-	}
-	host := s.csrfAdminHost()
-	if host == "" {
 		return false
 	}
 	parsed, err := url.Parse(origin)
@@ -435,7 +446,29 @@ func (s *Service) sameOriginRequest(r *http.Request, origin string) bool {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return false
 	}
-	return parsed.Scheme == s.expectedCookieScheme(r) && sameHostValue(parsed.Host, host)
+	if parsed.Scheme != s.expectedCookieScheme(r) {
+		return false
+	}
+	if r.Host == "" {
+		return false
+	}
+	// Strict origin equality: Origin must fully match the request's own
+	// scheme + Host, including the port. A different port (e.g. Origin
+	// localhost:9999 vs Host localhost:8080) is a cross-origin request.
+	if normalizeLowerHost(parsed.Host) != normalizeLowerHost(r.Host) {
+		return false
+	}
+	host := s.adminHostOverride()
+	if host == "" {
+		// Without a configured admin host the default localhost is only
+		// meaningful for plain-HTTP requests; a native-TLS request has no
+		// determinable admin host, so strict same-origin above is the boundary.
+		if r.TLS != nil {
+			return true
+		}
+		host = "localhost"
+	}
+	return sameHostValue(r.Host, host)
 }
 
 func (s *Service) cookieCSRFValid(r *http.Request) bool {
