@@ -35,7 +35,7 @@
       "dependency": "github.com/ncruces/go-sqlite3",
       "import_evidence": "internal/data/sqlitedb/sqlitedb.go",
       "approval_required": false,
-      "notes": "FTS5 is registered at connection initialization; sqlite-vec is vendored under third_party/sqlite-vec (no direct luist18/sqlite-vec-go dependency), but vendored vec0 provenance derives from the unlicensed luist18 module (attributed upstream MIT/Apache) and legal review is pending (tracked by M1-15). PITR/Litestream is planned for M2."
+      "notes": "FTS5 is registered at connection initialization; sqlite-vec v0.1.9 is vendored under third_party/sqlite-vec as generated Go code built from the official asg017/sqlite-vec release amalgamation (MIT OR Apache-2.0) with machine-checked provenance in PROVENANCE.json and a third_party license gate (scripts/check-third-party-licenses.mjs). JS bundle and Go standard library notices are included under third_party/licenses/. PITR/Litestream is planned for M2."
     },
     {
       "name": "reearth/ygo",

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "component": "motherbase-js-bundles",
+  "version": "0.0.0",
+  "source": "apps/web and packages/api workspace packages built by Vite Plus and embedded via internal/webui",
+  "license": {
+    "expression": "MIT",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "179be93df189074c1c56b55bf7c3cbcc3cdab9bcdca875fb270265d9d29efa03"
+      }
+    ]
+  },
+  "packages": [
+    {
+      "name": "@motherbase/web",
+      "version": "0.0.0",
+      "license": "MIT",
+      "source": "apps/web"
+    },
+    {
+      "name": "@motherbase/api",
+      "version": "0.0.0",
+      "license": "MIT",
+      "source": "packages/api"
+    }
+  ],
+  "dependencyLicensePolicy": "scripts/check-licenses.mjs validates pnpm licenses list --json against the allow list using pnpm-lock.yaml"
+}

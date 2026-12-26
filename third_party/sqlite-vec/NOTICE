@@ -2,8 +2,10 @@ sqlite-vec v0.1.9
 Copyright (c) 2024 Alex Garcia
 https://github.com/asg017/sqlite-vec
 
-The generated files under vec0/ are derived from sqlite-vec v0.1.9
-(commit e9f598abfa0c06b328d8fe5da9c3760cce74be10).
-Upstream licensing: MIT OR Apache-2.0. See LICENSE-MIT and LICENSE-APACHE.
-The upstream build compiles against the SQLite amalgamation; see
-SQLITE-NOTICE.md.
+The generated files under vec0/ are derived directly from the official
+sqlite-vec v0.1.9 release amalgamation
+(commit e9f598abfa0c06b328d8fe5da9c3760cce74be10, build date
+2026-03-31T08:01:41Z+0000), compiled and translated by MotherBase with
+wasm2go and libc-gen. Upstream licensing: MIT OR Apache-2.0. See LICENSE-MIT,
+LICENSE-APACHE, and PROVENANCE.json. The upstream build compiles against the
+SQLite amalgamation; see SQLITE-NOTICE.md.

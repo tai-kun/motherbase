@@ -26,7 +26,8 @@ function printHelp() {
   console.log(`使い方: node scripts/check-licenses.mjs
 
 pnpm licenses list --json を実行し、許可リスト外のライセンスを持つ JS 依存関係がないか検証します。
-続いて scripts/check-go-licenses.mjs を実行し、Go のビルド依存モジュールのライセンスを検証します。`);
+続いて scripts/check-go-licenses.mjs を実行し、Go のビルド依存モジュールのライセンスを検証します。
+最後に scripts/check-third-party-licenses.mjs を実行し、third_party/ のライセンスと来歴をオフラインで検証します。`);
 }
 
 function stripOuterParens(expr) {
@@ -178,6 +179,32 @@ function runGoLicenseCheck({
   });
 }
 
+function runThirdPartyLicenseCheck({
+  root = ROOT,
+  scriptPath = join(import.meta.dirname, "check-third-party-licenses.mjs"),
+} = {}) {
+  return spawnSync(process.execPath, [scriptPath, "--root", root], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 20 * 1024 * 1024,
+  });
+}
+
+function reportChildFailure(result) {
+  const output = [result.stdout, result.stderr]
+    .flatMap((text) => {
+      const trimmed = (text ?? "").trim();
+      return trimmed === "" ? [] : [trimmed];
+    })
+    .join("\n");
+
+  if (output !== "") {
+    console.error(output);
+  }
+
+  process.exitCode = result.status ?? 1;
+}
+
 function main() {
   const args = process.argv.slice(2);
 
@@ -217,18 +244,7 @@ function main() {
   }
 
   if (goResult.status !== 0) {
-    const output = [goResult.stdout, goResult.stderr]
-      .flatMap((text) => {
-        const trimmed = (text ?? "").trim();
-        return trimmed === "" ? [] : [trimmed];
-      })
-      .join("\n");
-
-    if (output !== "") {
-      console.error(output);
-    }
-
-    process.exitCode = goResult.status ?? 1;
+    reportChildFailure(goResult);
     return;
   }
 
@@ -236,6 +252,25 @@ function main() {
 
   if (goSummary !== "") {
     console.log(goSummary);
+  }
+
+  const thirdPartyResult = runThirdPartyLicenseCheck();
+
+  if (thirdPartyResult.error !== undefined) {
+    throw new Error(
+      `check-third-party-licenses.mjs を起動できませんでした: ${thirdPartyResult.error.message}`,
+    );
+  }
+
+  if (thirdPartyResult.status !== 0) {
+    reportChildFailure(thirdPartyResult);
+    return;
+  }
+
+  const thirdPartySummary = (thirdPartyResult.stdout ?? "").trim();
+
+  if (thirdPartySummary !== "") {
+    console.log(thirdPartySummary);
   }
 }
 
@@ -248,4 +283,10 @@ if (isMainModule(import.meta.filename)) {
   }
 }
 
-export { ALLOWED_LICENSES, runGoLicenseCheck, findLicenseViolations, isAllowedLicenseExpression };
+export {
+  ALLOWED_LICENSES,
+  runGoLicenseCheck,
+  findLicenseViolations,
+  runThirdPartyLicenseCheck,
+  isAllowedLicenseExpression,
+};
