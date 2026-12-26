@@ -150,21 +150,17 @@ mise run mb -- token create <name> --role operator
 
 ### ACME (TLS) 配備
 
-`mb init` は ACME を有効化できるよう、HTTP と TLS の両方を同じ gateway リスナー（control の `:8080`）で処理する配線を生成します。TLS モードと ACME 設定は従来どおり `motherbase.yaml` の `gateway.tls` で指定し、push 後の control 再起動（Deployment の再起動）で反映します。
+`mb init` は `--tls-mode` / `--acme-email` / `--acme-domain`（複数回指定可）/ `--acme-storage-dir` を受け取り、ACME 用の 443 公開・HTTP-01 チャレンジ経路・永続ストレージ配線を生成します。TLS 設定は control Deployment の環境変数（`MOTHERBASE_GATEWAY_TLS_MODE` / `_EMAIL` / `_DOMAINS` / `_STORAGE_DIR`）で渡され、control は初回起動時に既定設定へ `gateway.tls` を注入します。TLS モード・ACME 設定は起動時固定のため、以後の push で変更する設定は拒否されます（再起動・再配備が必要です）。
 
-1. `gateway.tls` を設定して push します（`mode: acme` では `email` と `domains` が必須です。未設定の設定は検証で拒否され、起動時も明示エラーで失敗し `off` にはフォールバックしません）。
-   ```yaml
-   gateway:
-     tls:
-       mode: acme
-       email: ops@example.com
-       domains: [app.example.com]
-       # 省略時は <MOTHERBASE_DATA_DIR>/acme（= /var/lib/motherbase/acme）に保存されます
-       storage_dir: /var/lib/motherbase/acme
+1. `mb init` に ACME 設定を渡してインストールします（`mode: acme` では email と domains が必須で、欠落や不正なモードは `mb init` が明示エラーで停止し `off` へフォールバックしません）。
+   ```sh
+   mise run mb -- init --runtime k3d --image motherbase:dev \
+     --tls-mode acme --acme-email ops@example.com --acme-domain app.example.com
    ```
+   `motherbase.yaml` でも同じ `gateway.tls` 値を維持してください（`mode` / `email` / `domains` / `storage_dir` の変更は push で拒否されます）。
 2. `gateway.tls.storage_dir` は永続ボリューム `motherbase-data`（`/var/lib/motherbase` にマウント）内の専用パスに配置します。省略時は `/var/lib/motherbase/acme` です。ルートファイルシステムは読み取り専用のため、指定する場合は `/var/lib/motherbase/` 配下を指定してください。証明書・アカウント鍵は control の再起動後も保持されます。
 3. 443 公開と HTTP-01 チャレンジ経路:
-   - k3d: `mb init` は k3d の `--host-port`（既定は空きポート自動選択）に加え、ホストの 443 番を load balancer の 80 番（control Service の 80 → gateway `:8080`）へマッピングします。これにより `https://<host>:443/` の TLS 終端と `http://<host>:80/.well-known/acme-challenge/` の HTTP-01 応答が同じ gateway/certmagic に到達します。ホスト 443 が使用中の場合は解放するか、別ホスト/環境を使用してください。既存の k3d クラスタにはポートマッピングが自動追加されないため、必要なら `mb init` で作り直してください。
+   - k3d: `mb init` は k3d の `--host-port`（既定は空きポート自動選択）に加え、ACME 時にホストの 443 番を load balancer の 443 番（control Service 443 → gateway `:8080`）へマッピングします。HTTP は Service 80 → gateway `:8080` で `/.well-known/acme-challenge/` に応答し、HTTPS は 443 → gateway `:8080` で TLS 終端します。内部通信用の TLS リスナーは 8443 番で公開します（内部 control URL は `https://motherbase-control:8443`）。ホスト 443 が使用中の場合は解放するか、別ホスト/環境を使用してください。既存の k3d クラスタにはポートマッピングが自動追加されないため、必要なら `mb init` で作り直してください。
    - k3s: `motherbase-control` Service は 80 → 8080（HTTP）と 443 → 8080（HTTPS/ACME TLS）を公開し、内部通信用の TLS リスナーは 8443 番で公開します（クラスタ内の control URL は `https://motherbase-control:8443`）。Ingress `motherbase` には `/.well-known/acme-challenge/` のパスを control Service 80 番へルーティングするルールを含めています。
    - gateway は HTTP リクエストと TLS ClientHello（HTTP-01 / TLS-ALPN-01 を含む）を判別して処理し、certmagic の HTTP-01 ハンドラーで `/.well-known/acme-challenge/` に応答します。HTTP の readiness / liveness probe も従来どおり `:8080` のまま動作します。
 4. 再起動後、`https://<domain>/` へ接続して証明書が提示されることを確認します。ACME の実発行には公開 DNS と外部 ACME サーバーへの到達（control から外向き 443/TCP）が必要です。

@@ -45,6 +45,10 @@ import (
 
 const (
 	defaultConfigYAML       = "project:\n  name: motherbase\n  env: prod\n"
+	gatewayTLSModeEnv       = "MOTHERBASE_GATEWAY_TLS_MODE"
+	gatewayTLSEmailEnv      = "MOTHERBASE_GATEWAY_TLS_EMAIL"
+	gatewayTLSDomainsEnv    = "MOTHERBASE_GATEWAY_TLS_DOMAINS"
+	gatewayTLSStorageDirEnv = "MOTHERBASE_GATEWAY_TLS_STORAGE_DIR"
 	defaultNamespace        = "motherbase"
 	defaultImage            = "motherbase:dev"
 	defaultIsolateRunnerURL = "http://motherbase-isolate-runner:8082"
@@ -504,15 +508,51 @@ func renderOptionsFrom(opts *Options) k8s.RenderOptions {
 	return renderOpts
 }
 
+func defaultConfigSpec() (*configspec.Spec, error) {
+	spec, err := configspec.Parse([]byte(defaultConfigYAML))
+	if err != nil {
+		return nil, fmt.Errorf("control: parse default configuration: %w", err)
+	}
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv(gatewayTLSModeEnv)))
+	email := strings.TrimSpace(os.Getenv(gatewayTLSEmailEnv))
+	domainsRaw := strings.TrimSpace(os.Getenv(gatewayTLSDomainsEnv))
+	storageDir := strings.TrimSpace(os.Getenv(gatewayTLSStorageDirEnv))
+	if mode == "" && email == "" && domainsRaw == "" && storageDir == "" {
+		return spec, nil
+	}
+	if mode == "" {
+		return nil, errors.New("control: gateway TLS configuration requires MOTHERBASE_GATEWAY_TLS_MODE")
+	}
+	var domains []string
+	if domainsRaw != "" {
+		for _, raw := range strings.Split(domainsRaw, ",") {
+			domain := strings.TrimSpace(raw)
+			if domain == "" {
+				return nil, errors.New("control: gateway TLS domains must not contain empty entries")
+			}
+			domains = append(domains, domain)
+		}
+	}
+	tls := &spec.Gateway.TLS
+	tls.Mode = mode
+	tls.Email = email
+	tls.Domains = domains
+	tls.StorageDir = storageDir
+	if errs := configspec.Validate(spec); len(errs) > 0 {
+		return nil, fmt.Errorf("control: invalid gateway TLS configuration: %w", errs)
+	}
+	return spec, nil
+}
+
 func loadInitialState(ctx context.Context, st *store.Store) (*snapshot, error) {
 	revision, err := st.CurrentConfig(ctx)
 	var spec *configspec.Spec
 	var canonicalYAML string
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		spec, err = configspec.Parse([]byte(defaultConfigYAML))
+		spec, err = defaultConfigSpec()
 		if err != nil {
-			return nil, fmt.Errorf("control: parse default configuration: %w", err)
+			return nil, err
 		}
 		encoded, encodeErr := configspec.EncodeYAML(spec)
 		if encodeErr != nil {
