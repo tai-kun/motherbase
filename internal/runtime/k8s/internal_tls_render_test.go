@@ -23,7 +23,7 @@ workloads:
     replicas: 1
 `
 
-func internalTLSRenderObjects(t *testing.T, opts RenderOptions) []runtime.Object {
+func internalTLSRenderObjects(t *testing.T, opts *RenderOptions) []runtime.Object {
 	t.Helper()
 	spec, err := configspec.Parse([]byte(internalTLSWorkloadSpecYAML))
 	if err != nil {
@@ -37,7 +37,7 @@ func internalTLSRenderObjects(t *testing.T, opts RenderOptions) []runtime.Object
 	if opts.WorkloadTokens == nil {
 		opts.WorkloadTokens = map[string]string{"worker": "internal-tls-test-token"}
 	}
-	objects, err := Render(context.Background(), spec, opts)
+	objects, err := Render(context.Background(), spec, *opts)
 	if err != nil {
 		t.Fatalf("Render() error = %v", err)
 	}
@@ -77,7 +77,7 @@ func internalTLSContainerEnv(t *testing.T, container *corev1.Container) map[stri
 
 func TestRenderWorkloadPodControlURLIsInternalHTTPS(t *testing.T) {
 	// Arrange
-	objects := internalTLSRenderObjects(t, RenderOptions{})
+	objects := internalTLSRenderObjects(t, &RenderOptions{})
 
 	// Act
 	deployment := internalTLSFindDeployment(t, objects, DeploymentName("worker"))
@@ -100,7 +100,7 @@ func TestRenderWorkloadPodControlURLIsInternalHTTPS(t *testing.T) {
 
 func TestRenderWorkloadPodMountsInternalCAFromSecretVolume(t *testing.T) {
 	// Arrange
-	objects := internalTLSRenderObjects(t, RenderOptions{})
+	objects := internalTLSRenderObjects(t, &RenderOptions{})
 	deployment := internalTLSFindDeployment(t, objects, DeploymentName("worker"))
 	podSpec := &deployment.Spec.Template.Spec
 
@@ -146,7 +146,7 @@ func TestRenderWorkloadPodMountsInternalCAFromSecretVolume(t *testing.T) {
 
 func TestRenderWorkloadNetworkPolicyEgressToControlIsTLSOnly(t *testing.T) {
 	// Arrange
-	objects := internalTLSRenderObjects(t, RenderOptions{})
+	objects := internalTLSRenderObjects(t, &RenderOptions{})
 	policy := internalTLSFindNetworkPolicy(t, objects, NetworkPolicyName("worker"))
 
 	// Act
