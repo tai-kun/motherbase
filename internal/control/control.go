@@ -373,6 +373,7 @@ func New(opts Options) (*Server, error) { //nolint:gocritic // public API takes 
 		SecureCookies:  normalized.SecureCookies,
 		PublicURL:      normalized.PublicBaseURL,
 		AdminHost:      normalized.AdminHost,
+		AdminHostFunc:  srv.adminHost,
 		FlowKey:        []byte(normalized.InternalSecret),
 		Now:            normalized.Now,
 		Logger:         logger,
@@ -605,9 +606,6 @@ func (s *Server) adminHost() string {
 		return h
 	}
 	if h := publicURLHostLower(os.Getenv("MOTHERBASE_PUBLIC_URL")); h != "" {
-		return h
-	}
-	if h := publicURLHostLower(s.opts.PublicBaseURL); h != "" {
 		return h
 	}
 	return "localhost"

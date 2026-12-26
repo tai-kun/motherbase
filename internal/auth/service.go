@@ -68,10 +68,12 @@ type Options struct {
 	FlowKey        []byte
 	PublicURL      string
 	AdminHost      string
-	SecureCookies  bool
-	SessionTTL     time.Duration
-	Now            func() time.Time
-	Logger         *slog.Logger
+	// AdminHostFunc resolves the admin host for CSRF Origin checks; spec admin_host and AdminHost take precedence.
+	AdminHostFunc func() string
+	SecureCookies bool
+	SessionTTL    time.Duration
+	Now           func() time.Time
+	Logger        *slog.Logger
 }
 
 type loginFailure struct {
@@ -404,10 +406,18 @@ func (s *Service) csrfAdminHost() string {
 	if h := normalizeLowerHost(s.opts.AdminHost); h != "" {
 		return h
 	}
+	if s.opts.AdminHostFunc != nil {
+		if h := normalizeLowerHost(s.opts.AdminHostFunc()); h != "" {
+			return h
+		}
+	}
 	if h := urlHostLower(os.Getenv("MOTHERBASE_PUBLIC_URL")); h != "" {
 		return h
 	}
-	return urlHostLower(s.opts.PublicURL)
+	if h := urlHostLower(s.opts.PublicURL); h != "" {
+		return h
+	}
+	return "localhost"
 }
 
 func (s *Service) sameOriginRequest(r *http.Request, origin string) bool {
@@ -415,9 +425,6 @@ func (s *Service) sameOriginRequest(r *http.Request, origin string) bool {
 		return false
 	}
 	host := s.csrfAdminHost()
-	if host == "" {
-		host = r.Host
-	}
 	if host == "" {
 		return false
 	}
