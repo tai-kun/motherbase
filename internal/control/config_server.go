@@ -490,6 +490,19 @@ func (s *Server) cleanupRemovedDataResources(ctx context.Context, oldSpec, newSp
 			errs = append(errs, fmt.Errorf("evict removed sqlite databases: %w", evictErr))
 		}
 	}
+	if s.s3Service != nil {
+		for _, bucket := range sortedMapKeys(oldSpec.Buckets) {
+			if _, exists := newSpec.Buckets[bucket]; exists {
+				continue
+			}
+			purgeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resourceCleanupTimeout)
+			purgeErr := s.s3Service.PurgeBucket(purgeCtx, bucket)
+			cancel()
+			if purgeErr != nil {
+				errs = append(errs, fmt.Errorf("purge s3 bucket %q: %w", bucket, purgeErr))
+			}
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -704,6 +717,7 @@ func (s *Server) applyConfigPush(ctx context.Context, msg *motherbasev1.PushConf
 	s.updateTLSConfig(newSpec)
 	if cleanupErr := s.cleanupRemovedDataResources(ctx, snap.spec, newSpec); cleanupErr != nil {
 		s.logger.Error("cleanup removed data resources after configuration push failed", "revision", saved.Revision, "error", cleanupErr)
+		postCommitErrs = append(postCommitErrs, fmt.Errorf("cleanup removed data resources: %w", cleanupErr))
 	}
 	if specChanged {
 		if updateErr := s.authorizer.Update(newSpec); updateErr != nil {
