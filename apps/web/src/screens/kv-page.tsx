@@ -6,7 +6,7 @@ import { textToBytes } from "../_base64.js";
 import { describeError } from "../_errors.js";
 import { formatBytes } from "../_format.js";
 import { formatExpiry, decodeKvValue, parseTtlInput, parseLeaseTtlInput } from "../_kv.js";
-import { Badge, Modal, Banner } from "../components/ui.js";
+import { Badge, Input, Modal, Banner, Button } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 import styles from "./kv-page.module.css";
@@ -355,84 +355,54 @@ export function KvPage(props: KvPageProps): JSX.Element {
           </div>
           <div class={shared["cardBody"]}>
             <div class={shared["toolbar"]}>
-              <div class={shared["field"]}>
-                <label for="kv-namespace" class={shared["fieldLabel"]}>
-                  名前空間
-                </label>
-                <input
-                  id="kv-namespace"
-                  type="text"
-                  class={shared["input"]}
-                  value={kvNamespace()}
-                  placeholder="例: cache"
-                  onInput={(event) => setKvNamespace(event.currentTarget.value)}
-                />
-              </div>
-              <div class={shared["field"]}>
-                <label for="kv-key" class={shared["fieldLabel"]}>
-                  キー
-                </label>
-                <input
-                  id="kv-key"
-                  type="text"
-                  class={shared["input"]}
-                  value={key()}
-                  placeholder="例: session:42"
-                  onInput={(event) => setKey(event.currentTarget.value)}
-                />
-              </div>
-              <div class={shared["field"]}>
-                <label for="kv-ttl" class={shared["fieldLabel"]}>
-                  TTL（秒・0 は無期限）
-                </label>
-                <input
-                  id="kv-ttl"
-                  type="text"
-                  class={shared["input"]}
-                  value={ttlText()}
-                  inputmode="numeric"
-                  onInput={(event) => setTtlText(event.currentTarget.value)}
-                />
-              </div>
+              <Input
+                id="kv-namespace"
+                type="text"
+                label="名前空間"
+                value={kvNamespace()}
+                placeholder="例: cache"
+                onValueChange={setKvNamespace}
+              />
+              <Input
+                id="kv-key"
+                type="text"
+                label="キー"
+                value={key()}
+                placeholder="例: session:42"
+                onValueChange={setKey}
+              />
+              <Input
+                id="kv-ttl"
+                type="text"
+                label="TTL（秒・0 は無期限）"
+                value={ttlText()}
+                inputmode="numeric"
+                onValueChange={setTtlText}
+              />
             </div>
-            <div class={shared["field"]}>
-              <label for="kv-value" class={shared["fieldLabel"]}>
+            <div class={styles["field"]}>
+              <label for="kv-value" class={styles["fieldLabel"]}>
                 値
               </label>
               <textarea
                 id="kv-value"
                 rows={5}
-                class={shared["textarea"]}
+                class={styles["textarea"]}
                 value={valueText()}
                 placeholder="保存するテキスト"
                 onInput={(event) => setValueText(event.currentTarget.value)}
               />
             </div>
             <div class={styles["actions"]}>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonPrimary"]]}
-                disabled={busy() !== null}
-                onClick={() => void handleGet()}
-              >
+              <Button variant="primary" disabled={busy() !== null} onClick={() => void handleGet()}>
                 {busy() === "get" ? "取得中…" : "取得"}
-              </button>
-              <button
-                type="button"
-                class={shared["button"]}
-                disabled={busy() !== null}
-                onClick={() => void handleSet()}
-              >
+              </Button>
+              <Button disabled={busy() !== null} onClick={() => void handleSet()}>
                 {busy() === "set" ? "保存中…" : "保存"}
-              </button>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonDanger"]]}
-                disabled={busy() !== null}
-                onClick={() => openDelete()}
-              >
+              </Button>
+              <Button variant="danger" disabled={busy() !== null} onClick={() => openDelete()}>
                 削除…
-              </button>
+              </Button>
             </div>
             <Show when={getResult()}>
               {(result) => (
@@ -468,7 +438,7 @@ export function KvPage(props: KvPageProps): JSX.Element {
                         で表示しています。テキスト欄へ貼り付けて保存すると内容が変わるため、再保存は避けてください。
                       </Banner>
                     </Show>
-                    <span class={shared["fieldLabel"]}>
+                    <span class={styles["fieldLabel"]}>
                       {result().binary ? "値（Base64 表示）" : "値（UTF-8）"}
                     </span>
                     <pre class={styles["valueBlock"]}>
@@ -495,86 +465,62 @@ export function KvPage(props: KvPageProps): JSX.Element {
           </div>
           <div class={shared["cardBody"]}>
             <div class={shared["toolbar"]}>
-              <div class={shared["field"]}>
-                <label for="lease-namespace" class={shared["fieldLabel"]}>
-                  名前空間
-                </label>
-                <input
-                  id="lease-namespace"
-                  type="text"
-                  class={shared["input"]}
-                  value={leaseNamespace()}
-                  placeholder="例: jobs"
-                  onInput={(event) => setLeaseNamespace(event.currentTarget.value)}
-                />
-              </div>
-              <div class={shared["field"]}>
-                <label for="lease-name" class={shared["fieldLabel"]}>
-                  リース名
-                </label>
-                <input
-                  id="lease-name"
-                  type="text"
-                  class={shared["input"]}
-                  value={leaseName()}
-                  placeholder="例: nightly-job"
-                  onInput={(event) => setLeaseName(event.currentTarget.value)}
-                />
-              </div>
+              <Input
+                id="lease-namespace"
+                type="text"
+                label="名前空間"
+                value={leaseNamespace()}
+                placeholder="例: jobs"
+                onValueChange={setLeaseNamespace}
+              />
+              <Input
+                id="lease-name"
+                type="text"
+                label="リース名"
+                value={leaseName()}
+                placeholder="例: nightly-job"
+                onValueChange={setLeaseName}
+              />
             </div>
             <div class={shared["toolbar"]}>
-              <div class={shared["field"]}>
-                <label for="lease-holder" class={shared["fieldLabel"]}>
-                  ホルダー
-                </label>
-                <input
-                  id="lease-holder"
-                  type="text"
-                  class={shared["input"]}
-                  value={leaseHolder()}
-                  placeholder="例: worker-1"
-                  onInput={(event) => setLeaseHolder(event.currentTarget.value)}
-                />
-              </div>
-              <div class={shared["field"]}>
-                <label for="lease-ttl" class={shared["fieldLabel"]}>
-                  TTL（秒・1 以上）
-                </label>
-                <input
-                  id="lease-ttl"
-                  type="text"
-                  class={shared["input"]}
-                  value={leaseTtlText()}
-                  inputmode="numeric"
-                  onInput={(event) => setLeaseTtlText(event.currentTarget.value)}
-                />
-              </div>
+              <Input
+                id="lease-holder"
+                type="text"
+                label="ホルダー"
+                value={leaseHolder()}
+                placeholder="例: worker-1"
+                onValueChange={setLeaseHolder}
+              />
+              <Input
+                id="lease-ttl"
+                type="text"
+                label="TTL（秒・1 以上）"
+                value={leaseTtlText()}
+                inputmode="numeric"
+                onValueChange={setLeaseTtlText}
+              />
             </div>
             <div class={styles["actions"]}>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonPrimary"]]}
+              <Button
+                variant="primary"
                 disabled={busy() !== null}
                 onClick={() => void handleAcquire()}
               >
                 {busy() === "acquire" ? "取得中…" : "リース取得"}
-              </button>
-              <button
-                type="button"
-                class={shared["button"]}
+              </Button>
+              <Button
                 disabled={busy() !== null || leaseInfo() === null}
                 onClick={() => void handleRenew()}
               >
                 {busy() === "renew" ? "更新中…" : "更新"}
-              </button>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonDanger"]]}
+              </Button>
+              <Button
+                variant="danger"
                 disabled={busy() !== null || leaseInfo() === null}
                 onClick={() => void handleRelease()}
               >
                 {busy() === "release" ? "解放中…" : "解放"}
-              </button>
+              </Button>
             </div>
             <Show when={leaseInfo()}>
               {(lease) => (
@@ -618,22 +564,16 @@ export function KvPage(props: KvPageProps): JSX.Element {
           title="キーの削除"
           footer={
             <>
-              <button
-                type="button"
-                class={shared["button"]}
-                disabled={busy() === "delete"}
-                onClick={() => setDeleteOpen(false)}
-              >
+              <Button disabled={busy() === "delete"} onClick={() => setDeleteOpen(false)}>
                 キャンセル
-              </button>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonDanger"]]}
+              </Button>
+              <Button
+                variant="danger"
                 disabled={busy() === "delete"}
                 onClick={() => void handleDelete()}
               >
                 {busy() === "delete" ? "削除中…" : "削除する"}
-              </button>
+              </Button>
             </>
           }
           onClose={() => {

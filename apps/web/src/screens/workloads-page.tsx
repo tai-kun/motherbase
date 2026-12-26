@@ -16,9 +16,20 @@ import {
   workloadsQueryOptions,
 } from "../_queries.js";
 import { formatReplicas, workloadStatusLabel, rollbackGenerationOptions } from "../_workloads.js";
-import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
+import {
+  Badge,
+  Input,
+  Modal,
+  Banner,
+  Button,
+  Select,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../components/ui.js";
 
 import shared from "../components/page.module.css";
+import styles from "./workloads-page.module.css";
 
 export interface WorkloadsPageProps {
   readonly clients: MotherbaseClients;
@@ -140,6 +151,12 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
 
     return workload === null ? [] : rollbackGenerationOptions(workload, artifacts() ?? []);
   });
+  const rollbackSelectOptions = createMemo(() =>
+    rollbackOptions().map((option) => ({
+      label: option.label,
+      value: option.value.toString(),
+    })),
+  );
 
   const pendingActivation = createMemo(() => {
     const workload = selectedWorkload();
@@ -408,14 +425,9 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
           </p>
         </div>
         <div class={shared["pageActions"]}>
-          <button
-            type="button"
-            class={shared["button"]}
-            disabled={loading()}
-            onClick={() => void refreshWorkloads()}
-          >
+          <Button disabled={loading()} onClick={() => void refreshWorkloads()}>
             {loading() ? "更新中…" : "更新"}
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -504,21 +516,21 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                   <For each={workloads() ?? []}>
                     {(workload) => (
                       <tr
-                        class={shared["selectableRow"]}
+                        class={styles["selectableRow"]}
                         onClick={() => handleSelect(workload.name)}
                         aria-selected={currentName() === workload.name ? "true" : "false"}
                       >
                         <td>
-                          <button
-                            type="button"
-                            class={shared["cellButton"]}
+                          <Button
+                            class={styles["cellButton"]}
+                            variant="plain"
                             onClick={(event) => {
                               event.stopPropagation();
                               handleSelect(workload.name);
                             }}
                           >
                             {workload.name}
-                          </button>
+                          </Button>
                         </td>
                         <td>{runtimeLabel(workload.runtime)}</td>
                         <td>{visibilityLabel(workload.visibility)}</td>
@@ -557,14 +569,13 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                       <Badge tone={workloadStatusInfo(workload().status).tone}>
                         {workloadStatusLabel(workload().status)}
                       </Badge>
-                      <button
-                        type="button"
-                        class={[shared["button"], shared["buttonDanger"]]}
+                      <Button
+                        variant="danger"
                         disabled={rollbackBusy() || workload().activeGeneration <= 0n}
                         onClick={() => openRollback()}
                       >
                         ロールバック…
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   <div class={shared["cardBody"]}>
@@ -613,7 +624,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                       </div>
                     </dl>
                     <div>
-                      <span class={shared["fieldLabel"]}>メッセージ</span>
+                      <span class={styles["messageLabel"]}>メッセージ</span>
                       <p class={shared["breakAll"]}>{workload().message || "—"}</p>
                     </div>
                   </div>
@@ -629,14 +640,13 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                         有効な成果物にはマーカーが付きます。古い世代へロールバックできます。
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      class={[shared["button"], shared["buttonSmall"]]}
+                    <Button
+                      size="small"
                       disabled={artifactsLoading()}
                       onClick={() => void artifactsQuery.refetch()}
                     >
                       {artifactsLoading() ? "読込中…" : "再読み込み"}
-                    </button>
+                    </Button>
                   </div>
                   <div class={shared["cardBody"]}>
                     <Show when={artifactsError()}>
@@ -727,16 +737,14 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                       </Banner>
                     </Show>
                     <div class={shared["toolbar"]}>
-                      <div class={shared["field"]}>
-                        <label for="artifact-upload-file" class={shared["fieldLabel"]}>
-                          ファイル
-                        </label>
-                        <input
+                      <div class={styles["fileField"]}>
+                        <Input
                           id="artifact-upload-file"
                           ref={uploadFileInput.assign}
                           type="file"
-                          class={shared["input"]}
+                          label="ファイル"
                           disabled={uploadControlsDisabled()}
+                          fieldClass={styles["nestedField"]}
                           onChange={(event) => handleUploadFileChange(event)}
                         />
                         <Show when={uploadFile()}>
@@ -747,27 +755,21 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                           )}
                         </Show>
                       </div>
-                      <div class={shared["field"]}>
-                        <label for="artifact-upload-media-type" class={shared["fieldLabel"]}>
-                          メディアタイプ（任意）
-                        </label>
-                        <input
-                          id="artifact-upload-media-type"
-                          name="mediaType"
-                          type="text"
-                          class={shared["input"]}
-                          value={uploadMediaType()}
-                          disabled={uploadControlsDisabled()}
-                          spellcheck={false}
-                          placeholder="空欄ならファイルから自動判定"
-                          autocomplete="off"
-                          onInput={(event) => setUploadMediaType(event.currentTarget.value)}
-                        />
-                      </div>
+                      <Input
+                        id="artifact-upload-media-type"
+                        name="mediaType"
+                        type="text"
+                        label="メディアタイプ（任意）"
+                        value={uploadMediaType()}
+                        disabled={uploadControlsDisabled()}
+                        spellcheck={false}
+                        placeholder="空欄ならファイルから自動判定"
+                        autocomplete="off"
+                        onValueChange={setUploadMediaType}
+                      />
                       <div class={shared["pageActions"]}>
-                        <button
-                          type="button"
-                          class={[shared["button"], shared["buttonPrimary"]]}
+                        <Button
+                          variant="primary"
                           disabled={uploadControlsDisabled()}
                           onClick={() => void handleUploadArtifact()}
                         >
@@ -776,7 +778,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                             : activatingWorkload() !== null
                               ? "有効化中…"
                               : "成果物をアップロード"}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                     <Show when={uploadStage() !== "idle"}>
@@ -802,14 +804,13 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                             </Banner>
                           </Show>
                           <div class={shared["row"]}>
-                            <button
-                              type="button"
-                              class={[shared["button"], shared["buttonPrimary"]]}
+                            <Button
+                              variant="primary"
                               disabled={activatingWorkload() !== null || uploadStage() !== "idle"}
                               onClick={() => void handleActivate(pending())}
                             >
                               {activatingWorkload() === pending().workload ? "有効化中…" : "有効化"}
-                            </button>
+                            </Button>
                             <span class={shared["muted"]}>
                               設定画面の未保存編集とは独立して、サーバー上の現在の設定へ有効化を反映します。
                             </span>
@@ -834,22 +835,16 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
           title="ロールバックの確認"
           footer={
             <>
-              <button
-                type="button"
-                class={shared["button"]}
-                disabled={rollbackBusy()}
-                onClick={() => setRollbackOpen(false)}
-              >
+              <Button disabled={rollbackBusy()} onClick={() => setRollbackOpen(false)}>
                 キャンセル
-              </button>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonDanger"]]}
+              </Button>
+              <Button
+                variant="danger"
                 disabled={rollbackBusy()}
                 onClick={() => void handleRollback()}
               >
                 {rollbackBusy() ? "実行中…" : "ロールバックを実行"}
-              </button>
+              </Button>
             </>
           }
           onClose={() => {
@@ -865,21 +860,13 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
             <strong>{selectedWorkload()?.name}</strong> をロールバックします。現在の有効世代は #
             {selectedWorkload()?.activeGeneration.toString() ?? "—"} です。
           </p>
-          <div class={shared["field"]}>
-            <label for="rollback-generation" class={shared["fieldLabel"]}>
-              ロールバック先
-            </label>
-            <select
-              id="rollback-generation"
-              class={shared["select"]}
-              value={rollbackGeneration().toString()}
-              onChange={(event) => setRollbackGeneration(BigInt(event.currentTarget.value))}
-            >
-              <For each={rollbackOptions()}>
-                {(option) => <option value={option.value.toString()}>{option.label}</option>}
-              </For>
-            </select>
-          </div>
+          <Select
+            id="rollback-generation"
+            label="ロールバック先"
+            value={rollbackGeneration().toString()}
+            options={rollbackSelectOptions()}
+            onValueChange={(value) => setRollbackGeneration(BigInt(value))}
+          />
           <p class={shared["muted"]}>
             直前の世代はサーバーが現在の有効世代から自動的に選択します。古い成果物の世代を選ぶと、その成果物が再び有効になります。
           </p>

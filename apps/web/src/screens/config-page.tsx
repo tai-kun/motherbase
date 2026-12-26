@@ -8,7 +8,7 @@ import { describeError, isConflictError } from "../_errors.js";
 import { shortDigest, formatTimestamp } from "../_format.js";
 import { configQueryOptions, configEditorQueryOptions } from "../_queries.js";
 import { CodeEditor } from "../components/code-editor.js";
-import { Badge, Modal, Banner, ErrorState, LoadingState } from "../components/ui.js";
+import { Badge, Input, Modal, Banner, Button, ErrorState, LoadingState } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 import styles from "./config-page.module.css";
@@ -343,22 +343,15 @@ export function ConfigPage(props: ConfigPageProps): JSX.Element {
         </div>
         <div class={shared["pageActions"]}>
           <Badge tone="info">{baseRevisionLabel()}</Badge>
-          <button
-            type="button"
-            class={shared["button"]}
-            disabled={busy() !== null || loading()}
-            onClick={() => requestReload()}
-          >
+          <Button disabled={busy() !== null || loading()} onClick={() => requestReload()}>
             再読込
-          </button>
-          <button
-            type="button"
-            class={shared["button"]}
+          </Button>
+          <Button
             disabled={busy() !== null || loading()}
             onClick={() => void handleSchemaDownload()}
           >
             {busy() === "schema" ? "取得中…" : "スキーマをダウンロード"}
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -373,13 +366,9 @@ export function ConfigPage(props: ConfigPageProps): JSX.Element {
             {current().text}
             <Show when={current().conflict === true}>
               {" "}
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonSmall"]]}
-                onClick={() => requestReload()}
-              >
+              <Button size="small" onClick={() => requestReload()}>
                 最新の設定を再読込
-              </button>
+              </Button>
             </Show>
           </Banner>
         )}
@@ -454,38 +443,27 @@ export function ConfigPage(props: ConfigPageProps): JSX.Element {
               )}
             </Show>
             <div class={styles["pushRow"]}>
-              <div class={shared["field"]}>
-                <label for="config-message" class={shared["fieldLabel"]}>
-                  変更メッセージ
-                </label>
-                <input
-                  id="config-message"
-                  name="message"
-                  type="text"
-                  class={shared["input"]}
-                  value={message()}
-                  disabled={busy() === "push"}
-                  placeholder="例: Web ワークロードのメモリ上限を調整"
-                  onInput={(event) => setMessage(event.currentTarget.value)}
-                />
-              </div>
+              <Input
+                id="config-message"
+                name="message"
+                type="text"
+                label="変更メッセージ"
+                value={message()}
+                disabled={busy() === "push"}
+                placeholder="例: Web ワークロードのメモリ上限を調整"
+                onValueChange={setMessage}
+              />
               <div class={styles["pushActions"]}>
-                <button
-                  type="button"
-                  class={shared["button"]}
-                  disabled={busy() !== null}
-                  onClick={() => void handleDiff()}
-                >
+                <Button disabled={busy() !== null} onClick={() => void handleDiff()}>
                   {busy() === "diff" ? "検証中…" : "検証・差分"}
-                </button>
-                <button
-                  type="button"
-                  class={[shared["button"], shared["buttonPrimary"]]}
+                </Button>
+                <Button
+                  variant="primary"
                   disabled={busy() !== null}
                   onClick={() => void handlePush()}
                 >
                   {busy() === "push" ? "反映中…" : "反映"}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -520,20 +498,10 @@ export function ConfigPage(props: ConfigPageProps): JSX.Element {
           title="未保存の編集を破棄しますか？"
           footer={
             <>
-              <button
-                type="button"
-                class={shared["button"]}
-                onClick={() => setReloadConfirmOpen(false)}
-              >
-                キャンセル
-              </button>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonDanger"]]}
-                onClick={confirmReload}
-              >
+              <Button onClick={() => setReloadConfirmOpen(false)}>キャンセル</Button>
+              <Button variant="danger" onClick={confirmReload}>
                 破棄して再読込
-              </button>
+              </Button>
             </>
           }
           onClose={() => setReloadConfirmOpen(false)}

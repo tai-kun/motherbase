@@ -24,7 +24,7 @@ import {
 import { routeToHash } from "../_routing.js";
 import { summarizeWorkloads, workloadStatusLabel } from "../_workloads.js";
 import { CpuHistoryChart } from "../components/cpu-history-chart.js";
-import { Badge, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
+import { Badge, Banner, Button, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 import styles from "./overview.module.css";
@@ -148,14 +148,9 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
           </p>
         </div>
         <div class={shared["pageActions"]}>
-          <button
-            type="button"
-            class={[shared["button"], shared["buttonPrimary"]]}
-            disabled={refreshing()}
-            onClick={() => void handleRefresh()}
-          >
+          <Button variant="primary" disabled={refreshing()} onClick={() => void handleRefresh()}>
             {refreshing() ? "更新中…" : "すべて更新"}
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -288,14 +283,13 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
               </h2>
               <p class={shared["cardSubtitle"]}>状態別の件数と配備状況</p>
             </div>
-            <button
-              type="button"
-              class={[shared["button"], shared["buttonSmall"]]}
+            <Button
+              size="small"
               disabled={workloadsLoading()}
               onClick={() => void workloadsQuery.refetch()}
             >
               再読み込み
-            </button>
+            </Button>
           </div>
           <div class={shared["cardBody"]}>
             <Show when={workloadsError()}>
@@ -366,9 +360,8 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
               </h2>
               <p class={shared["cardSubtitle"]}>現在配信されている設定</p>
             </div>
-            <button
-              type="button"
-              class={[shared["button"], shared["buttonSmall"]]}
+            <Button
+              size="small"
               onClick={() => {
                 if (props.onOpenConfig !== undefined) {
                   props.onOpenConfig();
@@ -379,7 +372,7 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
               }}
             >
               設定を開く
-            </button>
+            </Button>
           </div>
           <div class={shared["cardBody"]}>
             <Show when={configError()}>
