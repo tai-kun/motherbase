@@ -12,7 +12,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -388,31 +387,14 @@ func bareHostname(host string) string {
 	return strings.ToLower(u.Hostname())
 }
 
-func isLoopbackHost(host string) bool {
-	name := bareHostname(host)
-	if name == "localhost" || strings.HasSuffix(name, ".localhost") {
-		return true
-	}
-	if ip := net.ParseIP(name); ip != nil {
-		return ip.IsLoopback()
-	}
-	return false
-}
-
-// sameHostValue compares host:port values by bare hostname. Port stripping is
-// only valid for admin-host matching (the admin plane has no fixed port);
-// CSRF Origin checks require a strict full match instead.
+// sameHostValue compares host:port values by lowercase bare hostname only.
+// Port stripping is only valid for admin-host matching (the admin plane has
+// no fixed port); CSRF Origin checks require a strict full match instead.
 func sameHostValue(a, b string) bool {
 	a = normalizeLowerHost(a)
 	b = normalizeLowerHost(b)
 	if a == "" || b == "" {
 		return false
-	}
-	if a == b {
-		return true
-	}
-	if isLoopbackHost(a) && isLoopbackHost(b) {
-		return true
 	}
 	return bareHostname(a) == bareHostname(b)
 }
@@ -460,12 +442,6 @@ func (s *Service) sameOriginRequest(r *http.Request, origin string) bool {
 	}
 	host := s.adminHostOverride()
 	if host == "" {
-		// Without a configured admin host the default localhost is only
-		// meaningful for plain-HTTP requests; a native-TLS request has no
-		// determinable admin host, so strict same-origin above is the boundary.
-		if r.TLS != nil {
-			return true
-		}
 		host = "localhost"
 	}
 	return sameHostValue(r.Host, host)
