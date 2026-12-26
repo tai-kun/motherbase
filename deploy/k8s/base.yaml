@@ -257,6 +257,8 @@ spec:
               value: motherbase:dev
             - name: MOTHERBASE_PUBLIC_URL
               value: http://localhost:8080
+            - name: MOTHERBASE_HOST_PROC_ROOT
+              value: /host/proc
             - name: TMPDIR
               value: /tmp
             - name: MOTHERBASE_MASTER_KEY
@@ -320,6 +322,9 @@ spec:
               name: motherbase-data
             - mountPath: /tmp
               name: tmp
+            - mountPath: /host/proc
+              name: host-proc
+              readOnly: true
       securityContext:
         fsGroup: 1000
         runAsGroup: 1000
@@ -336,6 +341,10 @@ spec:
         - emptyDir:
             sizeLimit: 256Mi
           name: tmp
+        - hostPath:
+            path: /proc
+            type: Directory
+          name: host-proc
 ---
 apiVersion: v1
 kind: Service
