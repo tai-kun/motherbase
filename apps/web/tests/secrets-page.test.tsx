@@ -11,7 +11,7 @@ import { vi, test, expect, describe, afterEach } from "vite-plus/test";
 import { SecretsPage } from "../src/screens/secrets-page.js";
 import { click, waitFor, findButton, submitForm, setFieldValue, inputBySelector } from "./_dom.js";
 import { createFakeClients } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mountWithQueryClient } from "./_query.js";
 
 function secretMetadata(name: string, generation: number, previous: number) {
   return create(SecretMetadataSchema, {
@@ -52,7 +52,7 @@ void describe("SecretsPage", () => {
       .mockResolvedValueOnce(create(SetSecretResponseSchema, {}))
       .mockRejectedValueOnce(new ConnectError("save failed", Code.InvalidArgument));
     clients.secrets.setSecret = setSecret;
-    const view = mount(() => <SecretsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <SecretsPage clients={clients} />);
 
     // Act / Assert
     expect(view.container.textContent).toContain("シークレットを取得しています…");
@@ -139,7 +139,7 @@ void describe("SecretsPage", () => {
       .mockRejectedValueOnce(new ConnectError("list failed", Code.Unavailable))
       .mockResolvedValueOnce(create(ListSecretsResponseSchema, { secrets: [] }));
     clients.secrets.listSecrets = listSecrets;
-    const view = mount(() => <SecretsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <SecretsPage clients={clients} />);
 
     // Act / Assert
     await waitFor(() => {
@@ -166,7 +166,7 @@ void describe("SecretsPage", () => {
       .mockRejectedValueOnce(new ConnectError("delete failed", Code.FailedPrecondition))
       .mockResolvedValueOnce(create(DeleteSecretResponseSchema, {}));
     clients.secrets.deleteSecret = deleteSecret;
-    const view = mount(() => <SecretsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <SecretsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("DB_PASSWORD");
     });

@@ -16,7 +16,7 @@ import { vi, test, expect, describe, afterEach } from "vite-plus/test";
 import { SqlitePage } from "../src/screens/sqlite-page.js";
 import { click, waitFor, findButton } from "./_dom.js";
 import { fakeTable, fakeDatabase, createFakeClients } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mountWithQueryClient } from "./_query.js";
 
 function editorOf(container: HTMLElement): EditorView {
   const editorElement = container.querySelector<HTMLElement>(".cm-editor");
@@ -110,7 +110,7 @@ void describe("SqlitePage", () => {
         }),
       );
     clients.sqlite.exec = exec;
-    const view = mount(() => <SqlitePage clients={clients} />);
+    const view = mountWithQueryClient(() => <SqlitePage clients={clients} />);
 
     // Act / Assert
     expect(view.container.textContent).toContain("データベースを取得しています…");
@@ -215,7 +215,7 @@ void describe("SqlitePage", () => {
     clients.sqlite.exec = vi
       .fn<typeof clients.sqlite.exec>()
       .mockRejectedValueOnce(new ConnectError("exec failed", Code.InvalidArgument));
-    const view = mount(() => <SqlitePage clients={clients} />);
+    const view = mountWithQueryClient(() => <SqlitePage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("users");
     });
@@ -247,7 +247,7 @@ void describe("SqlitePage", () => {
     emptyClients.sqlite.listDatabases = vi.fn(async () =>
       create(ListDatabasesResponseSchema, { databases: [] }),
     );
-    const emptyView = mount(() => <SqlitePage clients={emptyClients} />);
+    const emptyView = mountWithQueryClient(() => <SqlitePage clients={emptyClients} />);
     await waitFor(() => {
       expect(emptyView.container.textContent).toContain("データベースがまだありません");
     });
@@ -265,7 +265,7 @@ void describe("SqlitePage", () => {
       .mockRejectedValueOnce(new ConnectError("tables down", Code.Unavailable))
       .mockResolvedValueOnce(create(ListTablesResponseSchema, { tables: [fakeTable()] }));
     clients.sqlite.listTables = listTables;
-    const view = mount(() => <SqlitePage clients={clients} />);
+    const view = mountWithQueryClient(() => <SqlitePage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("(db down)");
     });
@@ -316,7 +316,7 @@ void describe("SqlitePage", () => {
         }),
       );
     clients.sqlite.query = query;
-    const view = mount(() => <SqlitePage clients={clients} />);
+    const view = mountWithQueryClient(() => <SqlitePage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("users");
     });
@@ -372,7 +372,7 @@ void describe("SqlitePage", () => {
           resolveExec = resolve;
         }),
     );
-    const view = mount(() => <SqlitePage clients={clients} />);
+    const view = mountWithQueryClient(() => <SqlitePage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("users");
     });
@@ -429,7 +429,7 @@ void describe("SqlitePage", () => {
         }),
       }),
     );
-    const view = mount(() => <SqlitePage clients={clients} />);
+    const view = mountWithQueryClient(() => <SqlitePage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("users");
     });
@@ -470,7 +470,7 @@ void describe("SqlitePage", () => {
       .mockRejectedValueOnce(new ConnectError("delete failed", Code.FailedPrecondition))
       .mockResolvedValueOnce(create(DeleteDatabaseResponseSchema, {}));
     clients.sqlite.deleteDatabase = deleteDatabase;
-    const view = mount(() => <SqlitePage clients={clients} />);
+    const view = mountWithQueryClient(() => <SqlitePage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("users");
     });

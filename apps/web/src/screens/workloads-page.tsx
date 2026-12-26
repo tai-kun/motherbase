@@ -404,7 +404,7 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
         <div class={shared["pageHeading"]}>
           <h1 class={shared["pageTitle"]}>ワークロード</h1>
           <p class={shared["pageDescription"]}>
-            配備状況を確認し、世代やロールバックを管理します。
+            配備状況を確認し、成果物の世代やロールバックを管理します。
           </p>
         </div>
         <div class={shared["pageActions"]}>

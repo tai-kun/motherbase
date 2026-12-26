@@ -97,7 +97,7 @@ void describe("Stage 5b Query 契約", () => {
     );
     const queryCode = querySources.join("\n");
     const screenQueryFiles = [...sources.entries()].flatMap(([file, source]) =>
-      file.replaceAll("\\", "/").includes("/screens/") &&
+      file.replaceAll("\\", "/").startsWith("screens/") &&
       source.includes(`from "@tanstack/solid-query"`)
         ? [file]
         : [],

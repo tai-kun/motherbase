@@ -18,7 +18,7 @@ import {
 import { vi, test, expect, describe, afterEach, beforeEach } from "vite-plus/test";
 
 import { App } from "../src/app.js";
-import { click, waitFor, findLink, findButton, flushAsync } from "./_dom.js";
+import { click, waitFor, findLink, findButton } from "./_dom.js";
 import { fakeUser, createFakeClients, fakeConfigRevision } from "./_fake-clients.js";
 import { mount } from "./_render.js";
 
@@ -190,7 +190,10 @@ void describe("Stage 5b Router 契約", () => {
 
     // Assert
     for (const { id, label } of ROUTE_CONTRACTS) {
-      expect(findLink(view.container, label).getAttribute("href")).toBe(`#/${id}`);
+      const href = findLink(view.container, label).getAttribute("href") ?? "";
+      const resolved = new URL(href, window.location.origin);
+      expect(resolved.hash, `ナビゲーション先が #/${id} と不一致: ${href}`).toBe(`#/${id}`);
+      expect(resolved.pathname, `ハッシュ形式の URL でない: ${href}`).toBe("/");
     }
 
     // Act
@@ -214,22 +217,30 @@ void describe("Stage 5b Router 契約", () => {
     expect(window.location.hash).toBe("#/overview");
   });
 
-  test("未知のルートは概要へ正規化されず明示的に扱われる", async () => {
+  test("未知のルートは 404 ページで明示的に扱われ URL を書き換えない", async () => {
     // Arrange
     window.history.replaceState(null, "", "/#/does-not-exist");
     const clients = stubShellClients();
     const view = mount(() => <App clients={clients} />);
-    await waitFor(() => {
-      expect(clients.auth.getAuthStatus).toHaveBeenCalledTimes(1);
-    });
-    await flushAsync();
 
     // Act / Assert
-    const heading = view.container.querySelector("h1")?.textContent ?? "";
-    expect(heading, "未知ルートが概要ページとして表示された").not.toBe("概要");
-    expect(window.location.hash, "未知ルートの URL が概要の URL へ書き換えられた").not.toBe(
-      "#/overview",
+    await waitFor(() => {
+      expect(view.container.querySelector("h1")?.textContent).toBe("ページが見つかりません");
+    });
+    expect(view.container.textContent).toContain("404");
+    expect(window.location.hash, "未知ルートの URL が概要の URL へ書き換えられた").toBe(
+      "#/does-not-exist",
     );
+    await waitFor(() => {
+      expect(document.title).toBe("ページが見つかりません - MotherBase");
+    });
+
+    // 404 ページから既知ルートへ遷移できる
+    click(findLink(view.container, "概要へ戻る"));
+    await waitFor(() => {
+      expect(view.container.querySelector("h1")?.textContent).toBe("概要");
+    });
+    expect(window.location.hash).toBe("#/overview");
   });
 
   test("モバイル判定のサイドバー操作とスキップリンクが維持される", async () => {

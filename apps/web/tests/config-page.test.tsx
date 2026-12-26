@@ -12,7 +12,7 @@ import { vi, test, expect, describe, afterEach } from "vite-plus/test";
 import { ConfigPage } from "../src/screens/config-page.js";
 import { click, waitFor, findButton, setFieldValue, inputBySelector } from "./_dom.js";
 import { fakeChange, createFakeClients, fakeConfigRevision } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mountWithQueryClient } from "./_query.js";
 
 function editorOf(container: HTMLElement): EditorView {
   const editorElement = container.querySelector<HTMLElement>(".cm-editor");
@@ -104,7 +104,9 @@ describe("ConfigPage", () => {
     ) {
       downloaded.push(this.download);
     });
-    const view = mount(() => <ConfigPage clients={clients} onRevision={onRevision} />);
+    const view = mountWithQueryClient(() => (
+      <ConfigPage clients={clients} onRevision={onRevision} />
+    ));
 
     // Act / Assert
     expect(view.container.textContent).toContain("設定を読み込んでいます…");
@@ -240,7 +242,9 @@ describe("ConfigPage", () => {
       );
     clients.config.pushConfig = pushConfig;
     const onRevision = vi.fn();
-    const view = mount(() => <ConfigPage clients={clients} onRevision={onRevision} />);
+    const view = mountWithQueryClient(() => (
+      <ConfigPage clients={clients} onRevision={onRevision} />
+    ));
     await waitFor(() => {
       expect(view.container.textContent).toContain("ベースリビジョン #5");
     });
@@ -293,7 +297,9 @@ describe("ConfigPage", () => {
     );
     clients.config.pushConfig = pushConfig;
     const onRevision = vi.fn();
-    const view = mount(() => <ConfigPage clients={clients} onRevision={onRevision} />);
+    const view = mountWithQueryClient(() => (
+      <ConfigPage clients={clients} onRevision={onRevision} />
+    ));
 
     // Act / Assert
     await waitFor(() => {
@@ -321,7 +327,7 @@ describe("ConfigPage", () => {
       .mockResolvedValueOnce(
         create(GetConfigResponseSchema, { config: fakeConfigRevision({ revision: 8n }) }),
       );
-    const errorView = mount(() => <ConfigPage clients={errorClients} />);
+    const errorView = mountWithQueryClient(() => <ConfigPage clients={errorClients} />);
     await waitFor(() => {
       expect(errorView.container.textContent).toContain("(boot failed)");
     });
@@ -355,7 +361,7 @@ describe("ConfigPage", () => {
         }),
     );
     clients.config.pushConfig = pushConfig;
-    const view = mount(() => <ConfigPage clients={clients} />);
+    const view = mountWithQueryClient(() => <ConfigPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("ベースリビジョン #3");
     });

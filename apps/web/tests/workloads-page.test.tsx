@@ -27,7 +27,7 @@ import {
   createFakeClients,
   fakeConfigRevision,
 } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mountWithQueryClient } from "./_query.js";
 
 function setFileInput(input: HTMLInputElement, file: File): void {
   Object.defineProperty(input, "files", {
@@ -96,7 +96,7 @@ void describe("WorkloadsPage", () => {
       }),
     );
     clients.artifacts.listArtifacts = listArtifacts;
-    const view = mount(() => <WorkloadsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <WorkloadsPage clients={clients} />);
 
     // Act / Assert
     expect(view.container.textContent).toContain("ワークロードを取得しています…");
@@ -143,7 +143,7 @@ void describe("WorkloadsPage", () => {
     emptyClients.workloads.listWorkloads = vi.fn(async () =>
       create(ListWorkloadsResponseSchema, { workloads: [] }),
     );
-    const emptyView = mount(() => <WorkloadsPage clients={emptyClients} />);
+    const emptyView = mountWithQueryClient(() => <WorkloadsPage clients={emptyClients} />);
     await waitFor(() => {
       expect(emptyView.container.textContent).toContain("ワークロードがまだありません");
     });
@@ -160,7 +160,7 @@ void describe("WorkloadsPage", () => {
     clients.artifacts.listArtifacts = vi.fn(async () =>
       create(ListArtifactsResponseSchema, { artifacts: [] }),
     );
-    const view = mount(() => <WorkloadsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <WorkloadsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain(
         "サーバーに接続できません。起動状態を確認してください。 (load failed)",
@@ -193,7 +193,7 @@ void describe("WorkloadsPage", () => {
         create(ListArtifactsResponseSchema, { artifacts: [fakeArtifact({ generation: 1n })] }),
       );
     clients.artifacts.listArtifacts = listArtifacts;
-    const view = mount(() => <WorkloadsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <WorkloadsPage clients={clients} />);
 
     // Act / Assert
     await waitFor(() => {
@@ -220,7 +220,7 @@ void describe("WorkloadsPage", () => {
         }),
     );
     clients.workloads.rollbackWorkload = rollbackWorkload;
-    const view = mount(() => <WorkloadsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <WorkloadsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("ロールバック…");
     });
@@ -291,7 +291,7 @@ void describe("WorkloadsPage", () => {
         }),
     );
     clients.artifacts.uploadArtifact = uploadArtifact;
-    const view = mount(() => <WorkloadsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <WorkloadsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("web-v1.wasm");
     });
@@ -346,9 +346,9 @@ void describe("WorkloadsPage", () => {
     clients.artifacts.listArtifacts = vi.fn(async () =>
       create(ListArtifactsResponseSchema, { artifacts: [] }),
     );
-    const view = mount(() => <WorkloadsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <WorkloadsPage clients={clients} />);
     await waitFor(() => {
-      expect(view.container.textContent).toContain("成果物");
+      expect(view.container.querySelector("#artifact-upload-file")).not.toBeNull();
     });
     const fileInput = inputBySelector(view.container, "#artifact-upload-file");
 
@@ -446,7 +446,9 @@ void describe("WorkloadsPage", () => {
     );
     clients.config.pushConfig = pushConfig;
     const onRevision = vi.fn();
-    const view = mount(() => <WorkloadsPage clients={clients} onRevision={onRevision} />);
+    const view = mountWithQueryClient(() => (
+      <WorkloadsPage clients={clients} onRevision={onRevision} />
+    ));
     await waitFor(() => {
       expect(view.container.textContent).toContain("web-v1.wasm");
     });
@@ -547,7 +549,7 @@ void describe("WorkloadsPage", () => {
         }),
       );
     clients.config.pushConfig = pushConfig;
-    const view = mount(() => <WorkloadsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <WorkloadsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("web-v1.wasm");
     });
@@ -591,7 +593,7 @@ void describe("WorkloadsPage", () => {
       .mockResolvedValueOnce(create(RollbackWorkloadResponseSchema, {}))
       .mockRejectedValueOnce(new ConnectError("rollback failed", Code.FailedPrecondition));
     clients.workloads.rollbackWorkload = rollbackWorkload;
-    const view = mount(() => <WorkloadsPage clients={clients} />);
+    const view = mountWithQueryClient(() => <WorkloadsPage clients={clients} />);
     await waitFor(() => {
       expect(view.container.textContent).toContain("ロールバック…");
     });
