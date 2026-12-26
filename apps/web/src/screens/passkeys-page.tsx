@@ -4,7 +4,7 @@ import { Show, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
 import { registerPasskey } from "../_passkey.client.js";
-import { Banner } from "../components/ui.js";
+import { Input, Banner, Button } from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 
@@ -99,46 +99,32 @@ export function PasskeysPage(props: PasskeysPageProps): JSX.Element {
           </Show>
           <form class={shared["stack"]} onSubmit={(event) => void handleSubmit(event)}>
             <div class={shared["toolbar"]}>
-              <div class={shared["field"]}>
-                <label for="passkey-username" class={shared["fieldLabel"]}>
-                  対象ユーザー名（任意）
-                </label>
-                <input
-                  id="passkey-username"
-                  name="username"
-                  type="text"
-                  class={shared["input"]}
-                  value={username()}
-                  disabled={busy()}
-                  placeholder={targetPlaceholder()}
-                  autocomplete="off"
-                  onInput={(event) => setUsername(event.currentTarget.value)}
-                />
-              </div>
-              <div class={shared["field"]}>
-                <label for="passkey-display-name" class={shared["fieldLabel"]}>
-                  表示名（任意）
-                </label>
-                <input
-                  id="passkey-display-name"
-                  name="displayName"
-                  type="text"
-                  class={shared["input"]}
-                  value={displayName()}
-                  disabled={busy()}
-                  placeholder="例: Admin の MacBook"
-                  autocomplete="off"
-                  onInput={(event) => setDisplayName(event.currentTarget.value)}
-                />
-              </div>
+              <Input
+                id="passkey-username"
+                name="username"
+                type="text"
+                label="対象ユーザー名（任意）"
+                value={username()}
+                disabled={busy()}
+                placeholder={targetPlaceholder()}
+                autocomplete="off"
+                onValueChange={setUsername}
+              />
+              <Input
+                id="passkey-display-name"
+                name="displayName"
+                type="text"
+                label="表示名（任意）"
+                value={displayName()}
+                disabled={busy()}
+                placeholder="例: Admin の MacBook"
+                autocomplete="off"
+                onValueChange={setDisplayName}
+              />
               <div class={shared["pageActions"]}>
-                <button
-                  type="submit"
-                  class={[shared["button"], shared["buttonPrimary"]]}
-                  disabled={busy()}
-                >
+                <Button type="submit" variant="primary" disabled={busy()}>
                   {busy() ? "パスキーを登録中…" : "パスキーを登録"}
-                </button>
+                </Button>
               </div>
             </div>
           </form>

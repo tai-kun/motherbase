@@ -40,7 +40,7 @@ import {
 } from "../_queries.js";
 import { isRouteId, routeMeta, ROUTE_META, DEFAULT_ROUTE } from "../_routing.js";
 import type { RouteId } from "../_routing.js";
-import { Badge, Banner, LoadingState } from "../components/ui.js";
+import { Badge, Banner, Button, LoadingState } from "../components/ui.js";
 import { KvPage } from "./kv-page.js";
 import { LogsPage } from "./logs-page.js";
 import { NotFoundPage } from "./not-found-page.js";
@@ -203,16 +203,16 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
       </a>
       <header class={styles["topbar"]}>
         <div class={styles["topbarLeft"]}>
-          <button
-            type="button"
+          <Button
             class={styles["menuButton"]}
+            variant="plain"
             onClick={() => setNavOpen((previous) => !previous)}
             aria-label={navOpen() ? "ナビゲーションを閉じる" : "ナビゲーションを開く"}
             aria-controls="app-sidebar"
             aria-expanded={navOpen() ? "true" : "false"}
           >
             ☰
-          </button>
+          </Button>
           <Link
             to="/overview"
             class={styles["brand"]}
@@ -260,14 +260,14 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
                   {logoutError()}
                 </p>
               </Show>
-              <button
-                type="button"
-                class={[shared["button"], shared["buttonDanger"], styles["logoutButton"]]}
+              <Button
+                class={styles["logoutButton"]}
+                variant="danger"
                 disabled={loggingOut()}
                 onClick={() => void handleLogout()}
               >
                 {loggingOut() ? "ログアウト中…" : "ログアウト"}
-              </button>
+              </Button>
             </div>
           </details>
         </div>
@@ -275,9 +275,9 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
 
       <div class={styles["body"]}>
         <Show when={navOpen()}>
-          <button
-            type="button"
+          <Button
             class={styles["navBackdrop"]}
+            variant="plain"
             onClick={() => setNavOpen(false)}
             aria-label="ナビゲーションを閉じる"
           />
