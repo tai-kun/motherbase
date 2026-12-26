@@ -45,6 +45,10 @@ func getRaw(t *testing.T, url string, headers map[string]string) (status int, he
 		t.Fatalf("NewRequest() error = %v", err)
 	}
 	for key, value := range headers {
+		if key == "Host" {
+			req.Host = value
+			continue
+		}
 		req.Header.Set(key, value)
 	}
 	resp, err := http.DefaultClient.Do(req)
@@ -246,9 +250,14 @@ func TestAuthConfigLifecycleAndProtectedTransition(t *testing.T) {
 	if code != http.StatusNotFound || headers.Get("Content-Type") != "application/json" || !strings.Contains(string(body), `"error":"not found"`) {
 		t.Fatalf("unknown path = %d %q %q", code, headers.Get("Content-Type"), body)
 	}
-	code, _, _ = getRaw(t, env.baseURL+"/", nil)
+	code, _, _ = getRaw(t, env.baseURL+"/", map[string]string{"Host": adminHostTestHost})
 	if code != http.StatusOK {
 		t.Fatalf("UI root status = %d, want 200", code)
+	}
+	// Assert: UI root is withheld off the admin host (contract 2)
+	code, _, _ = getRaw(t, env.baseURL+"/", nil)
+	if code != http.StatusNotFound {
+		t.Fatalf("UI root off admin host status = %d, want 404", code)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"net/http/httptest"
 	"strconv"
 	"sync"
@@ -67,6 +68,18 @@ type testEnv struct {
 	cookies    *apiClients
 }
 
+func portOf(t *testing.T, rawURL string) string {
+	t.Helper()
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("url.Parse(%q) error = %v", rawURL, err)
+	}
+	if parsed.Port() == "" {
+		t.Fatalf("url %q has no port", rawURL)
+	}
+	return parsed.Port()
+}
+
 type handlerHolder struct {
 	handler http.Handler
 }
@@ -84,6 +97,9 @@ func newTestEnv(t *testing.T, configure ...func(*Options)) *testEnv {
 
 	clock := newTestClock()
 	kube := fake.NewSimpleClientset()
+	// Pin the admin-host resolution (contract path 2: MOTHERBASE_PUBLIC_URL) to
+	// localhost so management-plane test clients (Host: localhost) reach the API.
+	t.Setenv("MOTHERBASE_PUBLIC_URL", "http://localhost:"+portOf(t, server.URL))
 	opts := Options{
 		DataDir:         t.TempDir(),
 		InternalSecret:  "test-internal-secret-0123456789abcdef", //gitleaks:allow test-only fake secret

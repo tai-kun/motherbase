@@ -1102,8 +1102,18 @@ func TestInstallerDryRunMakesNoRunnerCalls(t *testing.T) {
 		t.Fatalf("dry-run output missing clear secret placeholder")
 	}
 	docs := parseDocs(t, out.Bytes())
-	if len(docs) != 13 {
-		t.Fatalf("dry-run document count = %d, want 13", len(docs))
+	if len(docs) != 14 {
+		t.Fatalf("dry-run document count = %d, want 14", len(docs))
+	}
+	ingress := findDoc(t, docs, "Ingress", "motherbase")
+	hosts := map[string]bool{}
+	for _, rule := range lookupSlice(t, ingress, "spec", "rules") {
+		if host, ok := rule.(map[string]any)["host"].(string); ok {
+			hosts[host] = true
+		}
+	}
+	if !hosts["localhost"] || !hosts["mb.localhost"] {
+		t.Fatalf("dry-run Ingress rules = %v, want admin host localhost and workload host mb.localhost", hosts)
 	}
 	secret := findDoc(t, docs, "Secret", "motherbase-secrets")
 	for _, key := range []string{"master-key", "internal-secret", "bootstrap-token"} {
