@@ -215,7 +215,7 @@ func TestReservedPathDelegation(t *testing.T) {
 		}),
 	})
 
-	reserved := []string{
+	managementReserved := []string{
 		"/",
 		"/index.html",
 		"/favicon.ico",
@@ -223,6 +223,8 @@ func TestReservedPathDelegation(t *testing.T) {
 		"/motherbase.v1.SQLiteService/Query",
 		"/auth/login",
 		"/auth/",
+	}
+	dataReserved := []string{
 		"/healthz",
 		"/readyz",
 		"/healthz/deep",
@@ -230,9 +232,9 @@ func TestReservedPathDelegation(t *testing.T) {
 		"/s3/bucket/key",
 		"/internal/runtime/logs",
 	}
-	for _, path := range reserved {
-		// Act
-		rec := request(t, g, http.MethodGet, "http://app.example.com"+path, nil, nil)
+	for _, path := range managementReserved {
+		// Act: management plane delegated on the admin host
+		rec := request(t, g, http.MethodGet, "http://"+adminIsoAdminHost+path, nil, nil)
 
 		// Assert
 		if rec.Code != http.StatusOK {
@@ -242,15 +244,42 @@ func TestReservedPathDelegation(t *testing.T) {
 			t.Fatalf("Next path = %q, want %q", got, path)
 		}
 	}
-	if nextCalls.Load() != int32(len(reserved)) {
-		t.Fatalf("Next calls = %d, want %d", nextCalls.Load(), len(reserved))
+	for _, path := range dataReserved {
+		// Act: data plane delegated on a workload host
+		rec := request(t, g, http.MethodGet, "http://"+adminIsoWorkloadHost+path, nil, nil)
+
+		// Assert
+		if rec.Code != http.StatusOK {
+			t.Fatalf("reserved path %q status = %d, want 200", path, rec.Code)
+		}
+		if got, _ := nextPath.Load().(string); got != path {
+			t.Fatalf("Next path = %q, want %q", got, path)
+		}
+	}
+	if nextCalls.Load() != int32(len(managementReserved)+len(dataReserved)) {
+		t.Fatalf("Next calls = %d, want %d", nextCalls.Load(), len(managementReserved)+len(dataReserved))
 	}
 	if matchCalls.Load() != 0 {
 		t.Fatalf("MatchRoute calls for reserved paths = %d, want 0", matchCalls.Load())
 	}
 
+	// Assert management reserved paths are withheld on a workload host (contract 2)
+	for _, path := range managementReserved {
+		before := nextCalls.Load()
+		rec := request(t, g, http.MethodGet, "http://"+adminIsoWorkloadHost+path, nil, nil)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("management path %q on workload host status = %d, want 404", path, rec.Code)
+		}
+		if nextCalls.Load() != before {
+			t.Fatalf("management path %q on workload host reached Next", path)
+		}
+	}
+	if matchCalls.Load() != 0 {
+		t.Fatalf("MatchRoute calls for withheld management paths = %d, want 0", matchCalls.Load())
+	}
+
 	// Act non-reserved paths
-	rec := request(t, g, http.MethodGet, "http://app.example.com/healthzz", nil, nil)
+	rec := request(t, g, http.MethodGet, "http://"+adminIsoWorkloadHost+"/healthzz", nil, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/healthzz status = %d, want 200 from Next fallback", rec.Code)
 	}

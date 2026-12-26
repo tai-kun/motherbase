@@ -1,9 +1,15 @@
 package control
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/tai-kun/motherbase/internal/configspec"
+	"github.com/tai-kun/motherbase/internal/store"
 )
 
 const (
@@ -12,20 +18,16 @@ const (
 	adminhostDeliveryDomain      = "app.example.com"
 )
 
-func adminhostConfig(adminHost string) string {
-	return `project:
+const adminhostACMEYAML = `project:
   name: demo
   env: prod
 gateway:
   rate_limit:
     enabled: false
-  admin_host: ` + adminHost + `
   tls:
     mode: acme
     email: ops@example.com
-    domains:
-      - app.example.com
-      - api.example.com
+    domains: [app.example.com, api.example.com]
 workloads:
   worker:
     runtime: go-pod
@@ -36,11 +38,40 @@ workloads:
         route: /worker
         methods: [GET]
 `
+
+func adminhostConfig(adminHost string) string {
+	if adminHost == "" {
+		return adminhostACMEYAML
+	}
+	return strings.Replace(adminhostACMEYAML, "  tls:", "  admin_host: "+adminHost+"\n  tls:", 1)
+}
+
+func adminhostSeedEnv(t *testing.T, adminHost string) *testEnv {
+	t.Helper()
+	dir := t.TempDir()
+	parsed, err := configspec.Parse([]byte(adminhostConfig(adminHost)))
+	if err != nil {
+		t.Fatalf("configspec.Parse(admin_host=%q) error = %v", adminHost, err)
+	}
+	encoded, err := configspec.EncodeYAML(parsed)
+	if err != nil {
+		t.Fatalf("configspec.EncodeYAML() error = %v", err)
+	}
+	st, err := store.Open(filepath.Join(dir, "control.db"))
+	if err != nil {
+		t.Fatalf("store.Open() error = %v", err)
+	}
+	if _, err := st.SaveConfig(context.Background(), string(encoded), "seed", wantETag(string(encoded), 1)); err != nil {
+		t.Fatalf("SaveConfig(seed) error = %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close(seed store) error = %v", err)
+	}
+	return newTestEnv(t, func(o *Options) { o.DataDir = dir })
 }
 
 func TestPushConfigAcceptsAdminHostOutsideDeliveryDomains(t *testing.T) {
-	t.Parallel()
-	env := newTestEnv(t)
+	env := adminhostSeedEnv(t, "")
 	env.setupAdmin()
 
 	// Act
@@ -56,8 +87,7 @@ func TestPushConfigAcceptsAdminHostOutsideDeliveryDomains(t *testing.T) {
 }
 
 func TestPushConfigRejectsAdminHostWithinDeliveryDomains(t *testing.T) {
-	t.Parallel()
-	env := newTestEnv(t)
+	env := adminhostSeedEnv(t, "")
 	env.setupAdmin()
 
 	// Act
@@ -67,14 +97,16 @@ func TestPushConfigRejectsAdminHostWithinDeliveryDomains(t *testing.T) {
 	if err == nil {
 		t.Fatal("PushConfig accepted gateway.admin_host overlapping an ACME delivery domain")
 	}
+	if !strings.Contains(err.Error(), "admin_host") {
+		t.Fatalf("PushConfig rejection is unrelated to admin_host overlap: %v", err)
+	}
 }
 
 func TestGatewayRoutesManagementAndDataPlanesByAdminHost(t *testing.T) {
-	t.Parallel()
-	env := newTestEnv(t)
+	env := adminhostSeedEnv(t, "")
 	env.setupAdmin()
 
-	// Act
+	// Act: explicit gateway.admin_host must be accepted and applied live
 	resp, err := env.push(env.admin, adminhostConfig(adminhostConfiguredAdminHost), nil, 0, false)
 	if err != nil {
 		t.Fatalf("PushConfig with explicit gateway.admin_host rejected: %v", err)

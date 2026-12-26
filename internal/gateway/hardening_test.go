@@ -69,7 +69,12 @@ func TestBodyLimitDefaultAndPrefixCaps(t *testing.T) {
 		{path: "/motherbase.v1.SQLiteService/Query", limit: 8388608},
 	}
 	for _, tt := range limits {
-		req := httpRequest(http.MethodPost, "http://app.example.com"+tt.path, nil)
+		// Connect API caps are enforced on the admin host; data-plane caps on a workload host.
+		host := adminIsoAdminHost
+		if strings.HasPrefix(tt.path, "/s3/") || strings.HasPrefix(tt.path, "/other/") {
+			host = adminIsoWorkloadHost
+		}
+		req := httpRequest(http.MethodPost, "http://"+host+tt.path, nil)
 		req.ContentLength = tt.limit + 1
 		rec := serveRequest(g, req)
 		requireJSONError(t, rec, http.StatusRequestEntityTooLarge, "request body too large")
@@ -83,7 +88,7 @@ func TestBodyLimitDefaultAndPrefixCaps(t *testing.T) {
 
 	// Act exactly at the Auth cap
 	atLimit := strings.Repeat("a", 1<<20)
-	rec := request(t, g, http.MethodPost, "http://app.example.com/motherbase.v1.AuthService/GetAuthStatus", strings.NewReader(atLimit), nil)
+	rec := request(t, g, http.MethodPost, "http://"+adminIsoAdminHost+"/motherbase.v1.AuthService/GetAuthStatus", strings.NewReader(atLimit), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("at-limit auth request status = %d", rec.Code)
 	}
@@ -162,7 +167,12 @@ func TestCompressedRequestPolicy(t *testing.T) {
 		{path: "/internal/runtime/logs", headers: map[string]string{"Content-Encoding": "gzip"}},
 	}
 	for _, tc := range managementCases {
-		req := httpRequest(http.MethodPost, "http://app.example.com"+tc.path, bytes.NewReader(bomb))
+		// Management/Connect compression rejection is exercised on the admin host.
+		host := adminIsoAdminHost
+		if strings.HasPrefix(tc.path, "/internal/") {
+			host = adminIsoWorkloadHost
+		}
+		req := httpRequest(http.MethodPost, "http://"+host+tc.path, bytes.NewReader(bomb))
 		req.Header.Set("Content-Type", "application/json")
 		for key, value := range tc.headers {
 			req.Header.Set(key, value)
@@ -175,7 +185,7 @@ func TestCompressedRequestPolicy(t *testing.T) {
 	}
 
 	// Act: identity encoding and normal uncompressed management requests still work.
-	req := httpRequest(http.MethodPost, "http://app.example.com/motherbase.v1.AuthService/Login", strings.NewReader("hello"))
+	req := httpRequest(http.MethodPost, "http://"+adminIsoAdminHost+"/motherbase.v1.AuthService/Login", strings.NewReader("hello"))
 	req.Header.Set("Content-Encoding", "identity")
 	rec := serveRequest(g, req)
 	if rec.Code != http.StatusOK {
@@ -260,13 +270,13 @@ func TestRateLimitBucketsAndExemptions(t *testing.T) {
 		}
 	}
 
-	// Assert auth limiter has independent buckets
-	if rec = request(t, g, http.MethodPost, "http://app.example.com/motherbase.v1.AuthService/GetAuthStatus", nil, nil); rec.Code != http.StatusOK {
+	// Assert auth limiter has independent buckets (auth endpoints live on the admin host)
+	if rec = request(t, g, http.MethodPost, "http://"+adminIsoAdminHost+"/motherbase.v1.AuthService/GetAuthStatus", nil, nil); rec.Code != http.StatusOK {
 		t.Fatalf("auth first status = %d", rec.Code)
 	}
-	rec = request(t, g, http.MethodPost, "http://app.example.com/motherbase.v1.AuthService/GetAuthStatus", nil, nil)
+	rec = request(t, g, http.MethodPost, "http://"+adminIsoAdminHost+"/motherbase.v1.AuthService/GetAuthStatus", nil, nil)
 	requireJSONError(t, rec, http.StatusTooManyRequests, "too many requests")
-	rec = request(t, g, http.MethodGet, "http://app.example.com/auth/login", nil, nil)
+	rec = request(t, g, http.MethodGet, "http://"+adminIsoAdminHost+"/auth/login", nil, nil)
 	requireJSONError(t, rec, http.StatusTooManyRequests, "too many requests")
 
 	// Assert runtime internal endpoints use separate high bucket
