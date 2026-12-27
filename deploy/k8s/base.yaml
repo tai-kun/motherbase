@@ -290,6 +290,8 @@ spec:
               value: motherbase:dev
             - name: MOTHERBASE_PUBLIC_URL
               value: http://localhost:8080
+            - name: MOTHERBASE_WORKLOAD_URL
+              value: http://mb.localhost:8080
             - name: MOTHERBASE_HOST_PROC_ROOT
               value: /host/proc
             - name: TMPDIR

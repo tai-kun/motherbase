@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -49,11 +50,13 @@ const (
 	gatewayTLSEmailEnv      = "MOTHERBASE_GATEWAY_TLS_EMAIL"
 	gatewayTLSDomainsEnv    = "MOTHERBASE_GATEWAY_TLS_DOMAINS"
 	gatewayTLSStorageDirEnv = "MOTHERBASE_GATEWAY_TLS_STORAGE_DIR"
+	workloadURLEnv          = "MOTHERBASE_WORKLOAD_URL"
 	defaultNamespace        = "motherbase"
 	defaultImage            = "motherbase:dev"
 	defaultIsolateRunnerURL = "http://motherbase-isolate-runner:8082"
 	defaultControlPort      = 8080
 	defaultS3Region         = "us-east-1"
+	defaultWorkloadHost     = "mb.localhost"
 	artifactReadMaxBytes    = 256 << 20
 	runtimeLogBodyMaxBytes  = 2 << 20
 	maxRuntimeLogEntries    = 1000
@@ -81,6 +84,7 @@ type Options struct {
 	SecureCookies        bool
 	ControlPlaneURL      string
 	PublicBaseURL        string
+	WorkloadBaseURL      string
 	AdminHost            string
 	IsolateRunnerURL     string
 	Namespace            string
@@ -230,6 +234,71 @@ func normalizeHTTPURL(raw, field string) (string, error) {
 	return strings.TrimRight(trimmed, "/"), nil
 }
 
+func rejectBaseURLPath(raw, field string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return fmt.Errorf("control: %s must be an absolute http(s) URL", field)
+	}
+	if (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return fmt.Errorf("control: %s must not include a path, query, or fragment", field)
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func resolveWorkloadBaseURL(opts *Options) (string, error) {
+	adminHost := startupAdminHost(opts)
+	raw := strings.TrimSpace(opts.WorkloadBaseURL)
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv(workloadURLEnv))
+	}
+	if raw != "" {
+		workloadURL, err := normalizeHTTPURL(raw, "workload base URL")
+		if err != nil {
+			return "", err
+		}
+		if err := rejectBaseURLPath(workloadURL, "workload base URL"); err != nil {
+			return "", err
+		}
+		parsed, parseErr := url.Parse(workloadURL)
+		if parseErr != nil || parsed.Host == "" {
+			return "", errors.New("control: workload base URL must be an absolute http(s) URL")
+		}
+		if hostValuesEqual(parsed.Host, adminHost) {
+			return "", fmt.Errorf("control: workload base URL host %q must differ from admin host %q", parsed.Host, adminHost)
+		}
+		return workloadURL, nil
+	}
+	public, err := url.Parse(opts.PublicBaseURL)
+	if err != nil || public.Host == "" {
+		return "", errors.New("control: public base URL must be an absolute http(s) URL")
+	}
+	if !isLoopbackHost(strings.ToLower(public.Hostname())) {
+		return "", errors.New("control: workload base URL is required when public base URL is not loopback: set MOTHERBASE_WORKLOAD_URL")
+	}
+	if hostValuesEqual(public.Host, adminHost) {
+		replacement := *public
+		replacement.Host = defaultWorkloadHost
+		if port := public.Port(); port != "" {
+			replacement.Host = defaultWorkloadHost + ":" + port
+		}
+		replacement.Path = ""
+		replacement.RawPath = ""
+		if hostValuesEqual(replacement.Host, adminHost) {
+			return "", fmt.Errorf("control: workload base URL host must differ from admin host %q: set MOTHERBASE_WORKLOAD_URL", adminHost)
+		}
+		return replacement.String(), nil
+	}
+	return opts.PublicBaseURL, nil
+}
+
 func normalizeOptions(options *Options) (Options, error) {
 	opts := *options
 	dataDir := strings.TrimSpace(opts.DataDir)
@@ -254,6 +323,14 @@ func normalizeOptions(options *Options) (Options, error) {
 		}
 		opts.PublicBaseURL = publicURL
 	}
+	if err := rejectBaseURLPath(opts.PublicBaseURL, "public base URL"); err != nil {
+		return Options{}, err
+	}
+	workloadURL, err := resolveWorkloadBaseURL(&opts)
+	if err != nil {
+		return Options{}, err
+	}
+	opts.WorkloadBaseURL = workloadURL
 	if strings.TrimSpace(opts.IsolateRunnerURL) == "" {
 		opts.IsolateRunnerURL = defaultIsolateRunnerURL
 	} else {
@@ -420,7 +497,7 @@ func New(opts Options) (*Server, error) { //nolint:gocritic // public API takes 
 		DataDir:   normalized.DataDir,
 		Spec:      srv.currentSpec,
 		Authz:     authorizer,
-		BaseURL:   normalized.PublicBaseURL,
+		BaseURL:   normalized.WorkloadBaseURL,
 		AccessKey: "motherbase",
 		SecretKey: deriveS3SecretKey(normalized.InternalSecret),
 		Region:    defaultS3Region,
@@ -652,7 +729,11 @@ func (s *Server) adminHost() string {
 			return h
 		}
 	}
-	if h := strings.ToLower(strings.TrimSpace(s.opts.AdminHost)); h != "" {
+	return startupAdminHost(&s.opts)
+}
+
+func startupAdminHost(opts *Options) string {
+	if h := strings.ToLower(strings.TrimSpace(opts.AdminHost)); h != "" {
 		return h
 	}
 	if h := publicURLHostLower(os.Getenv("MOTHERBASE_PUBLIC_URL")); h != "" {
