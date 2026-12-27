@@ -21,10 +21,6 @@ function overviewScreenshotMasks(page: Page): Locator[] {
   return [hostMeta, hostGrid, configRows.nth(1), configRows.nth(3)];
 }
 
-function isCanvas(element: Element): element is HTMLCanvasElement {
-  return element.tagName === "CANVAS";
-}
-
 function sampleCount(text: string | null): number {
   const match = /直近 (\d+) サンプル/u.exec(text ?? "");
 
@@ -133,15 +129,18 @@ test("overview transitions from loading to host metrics, workloads, and config",
   expect(sparkBox?.height ?? 0).toBeGreaterThan(30);
   const sparkCanvas = sparkline.locator("canvas").first();
   await expect(sparkCanvas).toBeVisible();
-  const chart = await sparkCanvas.evaluate((element) => {
-    if (!isCanvas(element)) {
+  const chart = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      'section[aria-labelledby="host-heading"] [role="img"][aria-label="CPU 使用率の推移"] canvas',
+    );
+    if (canvas === null) {
       throw new Error("CPU history chart did not render a canvas element");
     }
-    const context = element.getContext("2d");
+    const context = canvas.getContext("2d");
     if (context === null) {
       throw new Error("canvas 2d context unavailable");
     }
-    const { width, height } = element;
+    const { width, height } = canvas;
     const { data } = context.getImageData(0, 0, width, height);
     let opaque = 0;
     for (let index = 3; index < data.length; index += 4) {

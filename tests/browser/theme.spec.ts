@@ -39,6 +39,18 @@ async function bodyBackground(page: Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 }
 
+async function tokenBackground(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--color-bg)";
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+
+    return value;
+  });
+}
+
 async function openUserMenu(page: Page): Promise<void> {
   const summary = page.locator('summary[aria-label="ユーザーメニュー"]');
   if (!(await page.locator("#theme-preference").isVisible())) {
@@ -50,8 +62,9 @@ async function openUserMenu(page: Page): Promise<void> {
 test("theme preference applies spectrum classes, persists across reloads, and toggles background", async ({
   page,
   fresh: handle,
-}) => {
+}, testInfo) => {
   // Arrange
+  const projectDark = testInfo.project.use.colorScheme === "dark";
   await seedFull(handle);
   await loginViaUi(page, handle);
   await expectRoute(page, "overview");
@@ -60,15 +73,18 @@ test("theme preference applies spectrum classes, persists across reloads, and to
   await expect(page.locator('label[for="theme-preference"]')).toHaveText("テーマ");
   await expect(themeSelect.locator("option:checked")).toHaveText("システム");
   expect(await storedTheme(page)).toBeNull();
-  await expect.poll(() => rootColorSchemeClass(page)).toBe("spectrum--light");
-  const lightBackground = await bodyBackground(page);
+  await expect
+    .poll(() => rootColorSchemeClass(page))
+    .toBe(projectDark ? "spectrum--dark" : "spectrum--light");
 
-  // Act / Assert: dark preference updates the root class, persists, and repaints.
+  // Act / Assert: dark preference updates the root class, persists, and repaints
+  // with the dark token value.
   await themeSelect.selectOption({ label: "ダーク" });
   await expect(themeSelect.locator("option:checked")).toHaveText("ダーク");
   await expect.poll(() => rootColorSchemeClass(page)).toBe("spectrum--dark");
   await expectStoredPreference(page, "dark");
-  await expect.poll(() => bodyBackground(page), { timeout: 5000 }).not.toBe(lightBackground);
+  const darkTokenBackground = await tokenBackground(page);
+  await expect.poll(() => bodyBackground(page), { timeout: 5000 }).toBe(darkTokenBackground);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await expectRoute(page, "overview");
@@ -77,11 +93,13 @@ test("theme preference applies spectrum classes, persists across reloads, and to
   await openUserMenu(page);
   await expect(page.locator("#theme-preference")).toHaveValue("dark");
 
-  // Act / Assert: light preference restores the light appearance.
+  // Act / Assert: light preference restores the light token appearance.
   await page.locator("#theme-preference").selectOption({ label: "ライト" });
   await expect.poll(() => rootColorSchemeClass(page)).toBe("spectrum--light");
   await expectStoredPreference(page, "light");
-  await expect.poll(() => bodyBackground(page), { timeout: 5000 }).toBe(lightBackground);
+  const lightTokenBackground = await tokenBackground(page);
+  expect(lightTokenBackground).not.toBe(darkTokenBackground);
+  await expect.poll(() => bodyBackground(page), { timeout: 5000 }).toBe(lightTokenBackground);
 
   // Act / Assert: system preference follows the OS color scheme again.
   await page.locator("#theme-preference").selectOption({ label: "システム" });
