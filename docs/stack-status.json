@@ -67,11 +67,11 @@
     {
       "name": "caddyserver/certmagic",
       "required": true,
-      "status": "partial",
+      "status": "implemented",
       "dependency": "github.com/caddyserver/certmagic",
       "import_evidence": "internal/gateway/tls.go",
       "approval_required": false,
-      "notes": "ACME/custom TLS runtime and mb init deployment wiring (443 publishing, HTTP-01 challenge path, persistent storage under /var/lib/motherbase, gateway.tls seeding) are implemented. Real ACME issuance against a live environment is pending Stage 7 cluster verification (M1-07); TLS mode changes still require restart (push-rejected)."
+      "notes": "ACME/custom TLS runtime and mb init deployment wiring (443 publishing, HTTP-01 challenge path, persistent storage under /var/lib/motherbase, gateway.tls seeding) are implemented and verified in real k3d E2E (internal TLS Service 443 -> pod 8443 handshake, HTTP-01 path, seed wiring). Real ACME issuance (Let's Encrypt, public DNS) is N/A external dependency and remains unverified; TLS mode changes still require restart (push-rejected)."
     },
     {
       "name": "coder/websocket",
@@ -116,7 +116,7 @@
       "dependency": "github.com/casbin/casbin/v2",
       "import_evidence": "internal/mesh/authorizer.go",
       "approval_required": false,
-      "notes": "Casbin enforcer compiles ACL/invoke policies at runtime; real k3d E2E passed for policy manifests and isolate-runner access rejection, while strict cross-namespace CNI denial beyond the script scope remains partial (M1-20)."
+      "notes": "Casbin enforcer compiles ACL/invoke policies at runtime; real k3d E2E passed for policy manifests and isolate-runner access rejection. REQ-07 cross-namespace CNI denial (isolate-runner:8082, control Service 443), unsigned admin API 401, legitimate gateway public route 200, and workload-to-workload denial were verified in real k3d (M1-20)."
     },
     {
       "name": "robfig/cron",
