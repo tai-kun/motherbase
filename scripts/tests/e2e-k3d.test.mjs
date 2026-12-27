@@ -13,12 +13,16 @@ import {
   writePrivateFile,
   cleanupScratchDir,
   clusterNameForPid,
+  parseProbeResults,
+  assertNoHostProcEnv,
   parseBootstrapToken,
   renderE2EConfigYaml,
+  buildNodeProbeScript,
   parseClusterListJson,
   analyzeClusterCleanup,
   cleanupClusterIfExists,
   parseTokenCreateOutput,
+  assertGatewayPathServed,
   assertHostPortAvailable,
   chooseUniqueClusterName,
   assertNoControlDataMount,
@@ -26,6 +30,10 @@ import {
   assertInotifyLimitAvailable,
   readInotifyMaxUserInstances,
   assertRequiredNetworkPolicies,
+  assertCrossNamespaceMeshDenied,
+  assertHostMetricsMatchHostProc,
+  assertUnsignedAdminApiRejected,
+  renderCrossNamespaceProbeManifest,
 } from "../e2e-k3d.mjs";
 
 void describe("parseHostPort", () => {
@@ -324,7 +332,325 @@ void describe("E2E config and workload generation", () => {
     assert.match(yaml, /e2e-js:\n {4}runtime: js-isolate\n {4}artifact: e2e-js\.js/u);
     assert.match(yaml, /route: \/e2e-js/u);
     assert.match(yaml, /e2e-pod:\n {4}runtime: js-pod\n {4}artifact: e2e-pod\.js/u);
-    assert.match(yaml, /route: \/e2e-pod/u);
+    assert.match(yaml, /route: \/e2e-pod\n/u);
+    assert.match(yaml, /e2e-pod-b:\n {4}runtime: js-pod\n {4}artifact: e2e-pod-b\.js/u);
+    assert.match(yaml, /route: \/e2e-pod-b/u);
+  });
+});
+
+void describe("cross-namespace probe manifest", () => {
+  test("一時 Namespace と probe Pod をレンダリングする", () => {
+    // Act
+    const manifest = renderCrossNamespaceProbeManifest("motherbase-e2e-crossns");
+
+    // Assert
+    assert.match(manifest, /^kind: Namespace$/mu);
+    assert.match(manifest, /name: motherbase-e2e-crossns/u);
+    assert.match(manifest, /^kind: Pod$/mu);
+    assert.match(manifest, /name: crossns-probe/u);
+    assert.match(manifest, /namespace: motherbase-e2e-crossns/u);
+    assert.match(manifest, /image: motherbase:dev/u);
+    assert.match(manifest, /setInterval/u);
+  });
+});
+
+void describe("node probe engine", () => {
+  test("probe 仕様を JSON としてスクリプトに埋め込む", () => {
+    // Act
+    const script = buildNodeProbeScript([
+      {
+        body: "x",
+        host: "svc.local",
+        kind: "http",
+        name: "http-a",
+        port: 8082,
+        method: "POST",
+      },
+      {
+        host: "svc.local",
+        kind: "tcp",
+        name: "tcp-a",
+        port: 8443,
+      },
+      {
+        host: "svc.local",
+        kind: "tls",
+        name: "tls-a",
+        port: 8443,
+      },
+    ]);
+
+    // Assert
+    assert.match(script, /require\("node:http"\)/u);
+    assert.match(script, /require\("node:net"\)/u);
+    assert.match(script, /require\("node:tls"\)/u);
+    assert.match(script, /"name":"http-a"/u);
+    assert.match(script, /"port":8082/u);
+    assert.match(script, /"kind":"tcp"/u);
+    assert.match(script, /"kind":"tls"/u);
+  });
+
+  test("parseProbeResults は最後の JSON 配列を検証して返す", () => {
+    // Act
+    const results = parseProbeResults(
+      'noise\n[{"name":"a","outcome":"blocked"}]\n[{"name":"a","outcome":"blocked"},{"name":"b","outcome":"http","status":401}]',
+      2,
+    );
+
+    // Assert
+    assert.equal(results.length, 2);
+    assert.equal(results[1].status, 401);
+    assert.throws(
+      () => parseProbeResults('[{"name":"a","outcome":"blocked"}]', 2),
+      /did not match/u,
+    );
+    assert.throws(() => parseProbeResults("no json here", 1), /no JSON result/u);
+    assert.throws(
+      () => parseProbeResults('[{"name":"a"},{"name":"b","outcome":"blocked"}]', 2),
+      /did not match/u,
+    );
+  });
+});
+
+void describe("REQ-07 cross-namespace contract assertions", () => {
+  test("assertCrossNamespaceMeshDenied は blocked のみを許容する", () => {
+    // Act & Assert
+    assert.equal(
+      assertCrossNamespaceMeshDenied([
+        {
+          name: "a",
+          error: "timeout",
+          outcome: "blocked",
+        },
+        {
+          name: "b",
+          error: "ECONNREFUSED",
+          outcome: "blocked",
+        },
+      ]),
+      undefined,
+    );
+    assert.throws(
+      () =>
+        assertCrossNamespaceMeshDenied([
+          {
+            name: "a",
+            status: 401,
+            outcome: "http",
+          },
+        ]),
+      /cross-namespace probe a was not denied/u,
+    );
+    assert.throws(
+      () =>
+        assertCrossNamespaceMeshDenied([
+          {
+            name: "a",
+            outcome: "connected",
+          },
+        ]),
+      /was not denied/u,
+    );
+  });
+
+  test("assertUnsignedAdminApiRejected は 401/403 のみを許容する", () => {
+    assert.equal(
+      assertUnsignedAdminApiRejected({
+        status: 401,
+        outcome: "http",
+      }),
+      undefined,
+    );
+    assert.equal(
+      assertUnsignedAdminApiRejected({
+        status: 403,
+        outcome: "http",
+      }),
+      undefined,
+    );
+    assert.throws(
+      () =>
+        assertUnsignedAdminApiRejected({
+          status: 200,
+          outcome: "http",
+        }),
+      /was not rejected \(expected 401\/403\)/u,
+    );
+    assert.throws(
+      () =>
+        assertUnsignedAdminApiRejected({
+          error: "timeout",
+          outcome: "blocked",
+        }),
+      /was not rejected/u,
+    );
+  });
+
+  test("assertGatewayPathServed は 200 かつ期待本文のみを許容する", () => {
+    assert.equal(
+      assertGatewayPathServed(
+        {
+          body: "e2e-pod-v1\n",
+          status: 200,
+          outcome: "http",
+        },
+        "e2e-pod-v1",
+      ),
+      undefined,
+    );
+    assert.throws(
+      () =>
+        assertGatewayPathServed(
+          {
+            body: "",
+            status: 404,
+            outcome: "http",
+          },
+          "e2e-pod-v1",
+        ),
+      /did not serve/u,
+    );
+    assert.throws(
+      () =>
+        assertGatewayPathServed(
+          {
+            body: "other",
+            status: 200,
+            outcome: "http",
+          },
+          "e2e-pod-v1",
+        ),
+      /did not serve/u,
+    );
+  });
+});
+
+void describe("M1-03 host metrics contract", () => {
+  const proc = {
+    load1: 0.5,
+    cpuCount: 8,
+    memTotalBytes: 16 * 1024 ** 3,
+    uptimeSeconds: 100_000,
+  };
+
+  test("control Pod が MOTHERBASE_HOST_PROC_ROOT を配線していないことを検証する", () => {
+    // Arrange
+    const deployment = {
+      spec: {
+        template: {
+          spec: {
+            containers: [
+              {
+                env: [],
+                name: "control",
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    // Act & Assert
+    assert.equal(assertNoHostProcEnv(deployment), true);
+    assert.throws(
+      () =>
+        assertNoHostProcEnv({
+          spec: {
+            template: {
+              spec: {
+                containers: [
+                  {
+                    env: [
+                      {
+                        name: "MOTHERBASE_HOST_PROC_ROOT",
+                        value: "/host/proc",
+                      },
+                    ],
+                    name: "control",
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      /removed the host \/proc wiring/u,
+    );
+    assert.throws(
+      () =>
+        assertNoHostProcEnv({
+          spec: {
+            template: {
+              spec: {
+                containers: [
+                  {
+                    env: [
+                      {
+                        name: "MOTHERBASE_HOST_PROC_ROOT",
+                        value: "/proc",
+                      },
+                    ],
+                    name: "control",
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      /MOTHERBASE_HOST_PROC_ROOT/u,
+    );
+  });
+
+  test("メトリクスが /proc の値と一致する場合のみ成功する", () => {
+    // Act & Assert
+    assert.equal(
+      assertHostMetricsMatchHostProc(
+        {
+          load1: 0.6,
+          cpuCount: 8,
+          uptimeSeconds: 100_002,
+          memoryTotalBytes: proc.memTotalBytes,
+        },
+        proc,
+      ),
+      true,
+    );
+    assert.throws(
+      () =>
+        assertHostMetricsMatchHostProc(
+          {
+            cpuCount: 8,
+            memoryTotalBytes: 1,
+          },
+          proc,
+        ),
+      /memoryTotalBytes/u,
+    );
+    assert.throws(
+      () =>
+        assertHostMetricsMatchHostProc(
+          {
+            load1: 0.5,
+            cpuCount: 8,
+            uptimeSeconds: 100_500,
+            memoryTotalBytes: proc.memTotalBytes,
+          },
+          proc,
+        ),
+      /uptimeSeconds/u,
+    );
+    assert.throws(
+      () =>
+        assertHostMetricsMatchHostProc(
+          {
+            load1: 9,
+            cpuCount: 8,
+            uptimeSeconds: 100_000,
+            memoryTotalBytes: proc.memTotalBytes,
+          },
+          proc,
+        ),
+      /load1/u,
+    );
   });
 });
 
