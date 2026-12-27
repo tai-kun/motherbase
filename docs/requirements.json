@@ -68,9 +68,9 @@
         "tests/browser/overview.spec.ts"
       ],
       "evidence": ["mise run test"],
-      "release_blocking": true,
+      "release_blocking": false,
       "approval_required": false,
-      "notes": "実装完了・Stage 7 で実クラスタ検証予定: インストールマニフェストはホスト /proc を hostPath で /host/proc に読み取り専用マウントし、control に MOTHERBASE_HOST_PROC_ROOT=/host/proc を設定する。hostmonitor はその root 配下の /proc とデータディレクトリの statfs を収集し、未設定または利用不能時は /proc にフォールバックする。実クラスタでのホスト値一致検証は Stage 7 で実施する。"
+      "notes": "既知制約・依頼主承認済み（PodSecurity restricted 優先・案 A）: PodSecurity restricted を維持するため、インストールマニフェストはホスト /proc の hostPath マウントと MOTHERBASE_HOST_PROC_ROOT の配線を行わない。control はコンテナ /proc を読むため PID 系の値にコンテナスコープとの差がある（loadavg/uptime/meminfo はホスト値）。hostmonitor の MOTHERBASE_HOST_PROC_ROOT による proc root 指定と /proc フォールバックは将来の高度な配備向けに維持する。"
     },
     {
       "id": "M1-04",

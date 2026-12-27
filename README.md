@@ -28,6 +28,7 @@ PocketBase が **ワンバイナリ** でバックエンドを完結させるよ
 MotherBase は M1 の実装を完了しましたが、Stage 7 の実クラスタ検証が未完了でありリリース品質ではありません。次の制約があります。
 
 - M1 の新規設定検証は、`pitr: true`、既定以外の `extensions`、`crdts` / `topics`、HTTP 以外のトリガー、`*.` Egress、`wasm-isolate` の Binding、`gpu: true`、`oci-pod`、isolate の `deny` 以外の Egress / `replicas != 1` / `wasm-isolate` の CPU、永続ボリューム併用時の `replicas > 1`、DNS-1123 ラベル違反のワークロード名、予約ボリューム名・予約シークレット名・`X` と `X_PREVIOUS` の併用などを拒否します（`wasm-isolate` の Binding・`gpu: true`・`oci-pod` は D-1/D-2/D-3 承認済みの M1 スコープ外）。詳細は `docs/architecture.md` を参照してください。
+- ホスト監視（M1-03）は既知制約があります: PodSecurity `restricted` を維持するため、control コンテナにホスト `/proc` を hostPath マウントしません。そのため監視はコンテナの `/proc` を読むことになり、PID 系の値にはコンテナスコープとの差があります（`loadavg` / `uptime` / `meminfo` はホスト値を示します）。collector の `MOTHERBASE_HOST_PROC_ROOT` による proc root 指定機能は将来の高度な配備向けに維持しますが、インストールマニフェストからは配線しません（依頼主承認済み: PodSecurity restricted 優先・案 A）。
 - 初期管理者作成用の Bootstrap token と CLI 用 API トークン（`mb_...`）は別物です。Bootstrap token は初期管理者作成専用で、CLI の Bearer トークンには使えません。
 - 保存済みの旧設定（M2 機能を含むもの）は互換読み込みされ、未対応ワークロードは `unsupported` ステータスで表示されます。サーバー起動は失敗しませんが、次回はクリーンな M1 設定を push してください。
 - Go サーバーは Linux 専用です。macOS や Windows ではビルドできません。
@@ -99,7 +100,7 @@ mise run test
 - 個別実行は `mise run test:check`、`mise run test:ts`、`mise run test:go`、`mise run test:coverage` に加え、実ブラウザー検証の `mise run e2e:render`（初回は `mise run e2e:install`）と k3d E2E の `mise run e2e:k3d` を使います。`test:coverage` 単体は TypeScript のみが対象です（Go のカバレッジは `test:go` で検証します）。
 - `mise run build:image` は Docker イメージ `motherbase:dev` をビルドします。`mise run audit` は依存関係の脆弱性を監査します。
 - `mise run proto:generate` は一時ディレクトリーへ生成して検証・後処理してから `gen/go` と `packages/api/src/gen` を置き換えます。途中で失敗しても既存の生成物は破壊されません。`mise run proto:check` は生成結果との一致を検証します。
-- `mise run spec:check` は要件定義と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です（ホスト設定は変更しません）。現時点では Stage 7 の実クラスタ検証待ち要件（M1-03 / M1-07 / M1-14 / M1-20）があるため `--release` は想定どおり不合格となり、残っている正直なブロッカーを列挙します。
+- `mise run spec:check` は要件定義と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です（ホスト設定は変更しません）。現時点では Stage 7 の実クラスタ検証待ち要件（M1-07 / M1-14 / M1-20）があるため `--release` は想定どおり不合格となり、残っている正直なブロッカーを列挙します（M1-03 は PodSecurity restricted を優先して既知制約として承認済みのためブロッカーから外れています）。
 
 `internal/runtime/isolate` の workerd 実行を伴うテストは、ルートの devDependency として固定された `workerd`（`node_modules/workerd/bin/workerd`）を使います。`mise run test:go` は `MOTHERBASE_WORKERD_BIN` と `MOTHERBASE_REQUIRE_WORKERD=1` を設定するため、バイナリーが欠落している場合はテストをスキップせず失敗します。mise タスク外で実行する場合は、同じ環境変数を設定するか、`workerd` を `PATH` に置いてください。
 
