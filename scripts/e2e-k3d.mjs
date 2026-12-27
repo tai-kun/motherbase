@@ -1547,14 +1547,33 @@ export function assertHostMetricsMatchHostProc(metrics, proc) {
   return true;
 }
 
-function verifyHostMetrics(kubeconfigPath, apiUrl, token) {
+async function verifyHostMetrics(kubeconfigPath, apiUrl, token) {
   const controlDeployment = kubectlJson(
     ["-n", NAMESPACE, "get", "deployment", "motherbase-control"],
     kubeconfigPath,
   );
   assertNoHostProcEnv(controlDeployment);
   const proc = readProcFromControl(kubeconfigPath);
-  const response = connectJson(apiUrl, token, "/motherbase.v1.HostService/GetHostMetrics", {});
+  const rawProbe = await fetch(`${apiUrl}/motherbase.v1.HostService/GetHostMetrics`, {
+    body: "{}",
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "Connect-Protocol-Version": "1",
+    },
+  });
+  const rawText = await rawProbe.text();
+  console.log(
+    `e2e: M1-03 GetHostMetrics HTTP ${rawProbe.status} content-type=${JSON.stringify(rawProbe.headers.get("content-type"))} body=${JSON.stringify(rawText.slice(0, 600))}`,
+  );
+  const response = await connectJson(
+    apiUrl,
+    token,
+    "/motherbase.v1.HostService/GetHostMetrics",
+    {},
+  );
   assertHostMetricsMatchHostProc(response?.metrics, proc);
   console.log(
     `e2e: M1-03 host metrics match kernel /proc values (container scope per approved Option A): ${JSON.stringify(
@@ -1926,7 +1945,7 @@ async function main() {
     await verifyDataPlane(apiUrl, apiToken);
     console.log("e2e: secrets, SQLite, KV/lease, S3, and logs verified");
 
-    verifyHostMetrics(kubeconfigPath, apiUrl, apiToken);
+    await verifyHostMetrics(kubeconfigPath, apiUrl, apiToken);
     verifyInternalTlsServing(kubeconfigPath);
     console.log("e2e: M1-14 CPU-limit enforcement is out of e2e:k3d scope (recorded as N/A)");
 
