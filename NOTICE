@@ -1,0 +1,57 @@
+MotherBase
+Copyright (c) 2026-present, tai-kun
+
+This project is licensed under the MIT License; see LICENSE.
+
+Third-party components
+======================
+
+sqlite-vec v0.1.9
+-----------------
+Vendored generated Go files under third_party/sqlite-vec/vec0/ are built
+directly from the official asg017/sqlite-vec v0.1.9 release amalgamation
+(commit e9f598abfa0c06b328d8fe5da9c3760cce74be10, build date
+2026-03-31T08:01:41Z+0000) and translated with wasm2go v0.4.25 and libc-gen
+v0.4.25. Upstream licensing: MIT OR Apache-2.0.
+License texts: third_party/sqlite-vec/LICENSE-MIT and
+third_party/sqlite-vec/LICENSE-APACHE.
+Provenance, source artifact checksums, and vendored file hashes:
+third_party/sqlite-vec/PROVENANCE.json and README.md.
+SQLite public-domain note: third_party/sqlite-vec/SQLITE-NOTICE.md.
+
+Go build dependencies
+---------------------
+License and NOTICE texts for the Go modules used by the MotherBase build are
+aggregated in third_party/licenses/go-modules.txt. The list is generated and
+verified by scripts/check-go-licenses.mjs from `go list -deps ./...` and the
+Go module cache.
+
+Go standard library
+-------------------
+The Go 1.27.5 runtime and standard library are licensed under BSD-3-Clause
+with the Go PATENTS grant. License texts and provenance are in
+third_party/licenses/go-stdlib/.
+
+Cloudflare workerd
+------------------
+@cloudflare/workerd-linux-64@1.20261217.1 or
+@cloudflare/workerd-linux-arm64@1.20261217.1 (selected by target
+architecture), Apache-2.0. The npm package does not ship a LICENSE or NOTICE
+file; the upstream Apache-2.0 license text for tag v1.20261217.1 and
+provenance notes are in third_party/licenses/workerd/.
+
+JavaScript dependencies and bundles
+-----------------------------------
+The built @motherbase/web UI bundle and @motherbase/api package are MIT
+licensed; their license document and provenance are in
+third_party/licenses/js-bundle/. JavaScript dependency license expressions
+are checked by scripts/check-licenses.mjs using `pnpm licenses list --json`;
+lockfile integrity is recorded in pnpm-lock.yaml. Package license metadata
+and texts remain in the respective packages referenced by pnpm-lock.yaml.
+
+Third-party license gate
+------------------------
+scripts/check-licenses.mjs validates JavaScript dependencies, Go build
+modules, and the third_party/ tree offline (licenses, provenance manifests,
+file hashes, and source/version integrity). Missing licenses or provenance
+mismatches fail the check.

@@ -1,0 +1,10 @@
+{
+  "extends": ["../../../.config/tsconfig.pkg.base.json"],
+  "include": ["../../../.config/global.d.ts", "../src/**/*"],
+  "compilerOptions": {
+    "types": ["vite-plus/client"],
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web"
+  }
+}

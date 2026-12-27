@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package motherbase.v1;
+
+option go_package = "github.com/tai-kun/motherbase/gen/go/motherbase/v1;motherbasev1";
+
+// KV and lease state is stored in memory and is cleared on control-plane
+// restart. Namespaces must be declared in the project configuration. Keys,
+// values, and counts are subject to server-configured limits and rejected with
+// InvalidArgument when exceeded.
+
+message KVGetRequest {
+  string namespace = 1;
+  string key = 2;
+}
+
+message KVGetResponse {
+  bool found = 1;
+  bytes value = 2;
+  // expires_at is an RFC3339Nano UTC timestamp, or empty for a key without a TTL.
+  string expires_at = 3;
+}
+
+message KVSetRequest {
+  string namespace = 1;
+  string key = 2;
+  bytes value = 3;
+  // ttl_seconds = 0 stores the key without expiry; negative values are invalid.
+  int64 ttl_seconds = 4;
+}
+
+message KVSetResponse {
+  // expires_at is an RFC3339Nano UTC timestamp, or empty for a key without a TTL.
+  string expires_at = 1;
+}
+
+message KVDeleteRequest {
+  string namespace = 1;
+  string key = 2;
+}
+
+message KVDeleteResponse {
+  bool deleted = 1;
+}
+
+// LeaseAcquire attempts to acquire an exclusive named lease. An active lease
+// cannot be acquired again until it expires or is released; ttl_seconds must
+// be positive. The returned fencing_token increases monotonically per
+// namespace/name pair across acquisitions, including after expiry or release.
+message LeaseAcquireRequest {
+  string namespace = 1;
+  string name = 2;
+  string holder = 3;
+  int64 ttl_seconds = 4;
+}
+
+message LeaseAcquireResponse {
+  bool acquired = 1;
+  string lease_id = 2;
+  int64 fencing_token = 3;
+  // expires_at is an RFC3339Nano UTC timestamp.
+  string expires_at = 4;
+}
+
+// LeaseRenew extends an active lease only when lease_id matches the current
+// holder and the lease has not expired. ttl_seconds must be positive.
+message LeaseRenewRequest {
+  string namespace = 1;
+  string name = 2;
+  string lease_id = 3;
+  int64 ttl_seconds = 4;
+}
+
+message LeaseRenewResponse {
+  bool renewed = 1;
+  // expires_at is an RFC3339Nano UTC timestamp.
+  string expires_at = 2;
+}
+
+// LeaseRelease releases an active lease only when lease_id matches the current
+// holder and the lease has not expired. Missing, expired, or mismatched leases
+// return released = false.
+message LeaseReleaseRequest {
+  string namespace = 1;
+  string name = 2;
+  string lease_id = 3;
+}
+
+message LeaseReleaseResponse {
+  bool released = 1;
+}
+
+service KVService {
+  rpc Get(KVGetRequest) returns (KVGetResponse);
+  rpc Set(KVSetRequest) returns (KVSetResponse);
+  rpc Delete(KVDeleteRequest) returns (KVDeleteResponse);
+  rpc LeaseAcquire(LeaseAcquireRequest) returns (LeaseAcquireResponse);
+  rpc LeaseRenew(LeaseRenewRequest) returns (LeaseRenewResponse);
+  rpc LeaseRelease(LeaseReleaseRequest) returns (LeaseReleaseResponse);
+}

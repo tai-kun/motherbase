@@ -1,0 +1,55 @@
+{
+  "name": "@motherbase/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MotherBase の Web UI です。",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview"
+  },
+  "dependencies": {
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/lang-yaml": "6.1.4",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@connectrpc/connect": "catalog:",
+    "@connectrpc/connect-web": "catalog:",
+    "@dschz/solid-uplot": "catalog:",
+    "@motherbase/api": "workspace:*",
+    "@solidjs/web": "catalog:",
+    "@spectrum-css/tokens": "catalog:",
+    "@tanstack/db": "1.0.0-rc.1.10",
+    "@tanstack/form-core": "2.0.0-alpha.4",
+    "@tanstack/pacer": "0.23.2",
+    "@tanstack/solid-db": "catalog:",
+    "@tanstack/solid-devtools": "catalog:",
+    "@tanstack/solid-form": "catalog:",
+    "@tanstack/solid-hotkeys": "catalog:",
+    "@tanstack/solid-pacer": "catalog:",
+    "@tanstack/solid-query": "catalog:",
+    "@tanstack/solid-router": "catalog:",
+    "@tanstack/solid-store": "catalog:",
+    "@tanstack/solid-table": "catalog:",
+    "@tanstack/solid-virtual": "catalog:",
+    "@tanstack/table-core": "9.3.8",
+    "@tanstack/virtual-core": "3.22.2",
+    "@ui-sdk/core": "catalog:",
+    "@ui-sdk/solid": "catalog:",
+    "codemirror": "6.0.2",
+    "solid-js": "catalog:",
+    "uplot": "catalog:"
+  },
+  "devDependencies": {
+    "@bufbuild/protobuf": "catalog:",
+    "@solidjs/vite-plugin": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "happy-dom": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

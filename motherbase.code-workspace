@@ -1,0 +1,26 @@
+{
+  "folders": [
+    { "name": ".", "path": "." },
+    { "name": "api", "path": "packages/api" },
+    { "name": "web", "path": "apps/web" },
+  ],
+  "settings": {
+    "editor.rulers": [100],
+    "editor.wordWrapColumn": 100,
+    "editor.wordWrap": "wordWrapColumn",
+    "oxc.disableNestedConfig": true,
+    "oxc.fmt.disableNestedConfig": true,
+    "[javascript][typescript][typescriptreact][html][json][jsonc][yaml][toml]": {
+      "editor.defaultFormatter": "oxc.oxc-vscode",
+      "editor.formatOnSave": true,
+      "editor.codeActionsOnSave": { "source.fixAll.oxc": "always", "source.format.oxc": "always" },
+      "editor.tabSize": 2,
+    },
+    "[go]": {
+      "editor.defaultFormatter": "golang.go",
+      "editor.formatOnSave": true,
+      "editor.insertSpaces": false,
+      "editor.tabSize": 4,
+    },
+  },
+}

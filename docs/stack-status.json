@@ -1,0 +1,270 @@
+{
+  "version": 1,
+  "stack": [
+    {
+      "name": "Go",
+      "required": true,
+      "status": "implemented",
+      "dependency": "go 1.27.0",
+      "import_evidence": "cmd/motherbase/main.go",
+      "approval_required": false,
+      "notes": "Go 1.27.0 module github.com/tai-kun/motherbase; built with CGO_ENABLED=0."
+    },
+    {
+      "name": "workerd",
+      "required": true,
+      "status": "implemented",
+      "dependency": "workerd",
+      "import_evidence": "internal/runtime/isolate/workerd.go",
+      "approval_required": false,
+      "notes": "Bundled in the image via Dockerfile; mise test:go supplies node_modules/workerd. M1 rejects isolate egress allow/allowlist."
+    },
+    {
+      "name": "wazero",
+      "required": true,
+      "status": "implemented",
+      "dependency": "github.com/tetratelabs/wazero",
+      "import_evidence": "internal/runtime/isolate/wasm.go",
+      "approval_required": false,
+      "notes": "WASI preview1 runtime is used at runtime; WASI host bindings are rejected in M1 by approved decision D-1 (M1-09 scope exclusion; host bindings deferred to M2/M3)."
+    },
+    {
+      "name": "ncruces/go-sqlite3 + FTS5/sqlite-vec",
+      "required": true,
+      "status": "implemented",
+      "dependency": "github.com/ncruces/go-sqlite3",
+      "import_evidence": "internal/data/sqlitedb/sqlitedb.go",
+      "approval_required": false,
+      "notes": "D-4 approved: FTS5 is registered at connection initialization; sqlite-vec v0.1.9 is vendored under third_party/sqlite-vec as generated Go code built from the official asg017/sqlite-vec release amalgamation (MIT OR Apache-2.0) with machine-checked provenance in PROVENANCE.json and a third_party license gate (scripts/check-third-party-licenses.mjs). JS bundle and Go standard library notices are included under third_party/licenses/. PITR/Litestream is planned for M2."
+    },
+    {
+      "name": "reearth/ygo",
+      "required": false,
+      "status": "planned",
+      "dependency": "github.com/reearth/ygo",
+      "import_evidence": null,
+      "approval_required": false,
+      "notes": "Roadmap M2 persistent CRDT engine; not in go.mod. M1 rejects crdts/topics declarations."
+    },
+    {
+      "name": "k8s.io/client-go",
+      "required": true,
+      "status": "partial",
+      "dependency": "k8s.io/client-go",
+      "import_evidence": "internal/runtime/k8s/reconcile.go",
+      "approval_required": false,
+      "notes": "Used for Deployment/Service/Secret/PVC/NetworkPolicy reconciliation. D-6 approved list/get polling as the M1 monitoring approach; SharedIndexInformer/Watch based realtime monitoring is not implemented and remains planned for later milestones, so the row stays partial."
+    },
+    {
+      "name": "chi",
+      "required": false,
+      "status": "not-adopted",
+      "dependency": "github.com/go-chi/chi/v5",
+      "import_evidence": null,
+      "approval_required": false,
+      "notes": "D-6 approved: chi is not adopted. Standard net/http + http.NewServeMux (internal/control/http.go) with custom gateway middleware is formally adopted in docs/tech_stack.md."
+    },
+    {
+      "name": "caddyserver/certmagic",
+      "required": true,
+      "status": "implemented",
+      "dependency": "github.com/caddyserver/certmagic",
+      "import_evidence": "internal/gateway/tls.go",
+      "approval_required": false,
+      "notes": "ACME/custom TLS runtime and mb init deployment wiring (443 publishing, HTTP-01 challenge path, persistent storage under /var/lib/motherbase, gateway.tls seeding) are implemented and verified in real k3d E2E (internal TLS Service 443 -> pod 8443 handshake, HTTP-01 path, seed wiring). Real ACME issuance (Let's Encrypt, public DNS) is N/A external dependency and remains unverified; TLS mode changes still require restart (push-rejected)."
+    },
+    {
+      "name": "coder/websocket",
+      "required": false,
+      "status": "planned",
+      "dependency": "github.com/coder/websocket",
+      "import_evidence": null,
+      "approval_required": false,
+      "notes": "Roadmap M2 WebSocket/SSE gateway and CRDT; M1 live logs use Connect server streaming instead. Not in go.mod."
+    },
+    {
+      "name": "ConnectRPC (connect-go)",
+      "required": true,
+      "status": "implemented",
+      "dependency": "connectrpc.com/connect",
+      "import_evidence": "internal/control/http.go",
+      "approval_required": false,
+      "notes": "Connect handlers and generated clients are used by control/CLI; TS side uses @connectrpc/connect-web from the pnpm catalog."
+    },
+    {
+      "name": "ThreeDotsLabs/watermill",
+      "required": false,
+      "status": "planned",
+      "dependency": "github.com/ThreeDotsLabs/watermill",
+      "import_evidence": null,
+      "approval_required": false,
+      "notes": "Roadmap M2 event queue/topic/DLQ; M1 rejects queue/topic triggers and has no dependency."
+    },
+    {
+      "name": "go-webauthn/webauthn + coreos/go-oidc",
+      "required": true,
+      "status": "implemented",
+      "dependency": ["github.com/go-webauthn/webauthn", "github.com/coreos/go-oidc/v3"],
+      "import_evidence": ["internal/auth/passkey.go", "internal/auth/oidc.go"],
+      "approval_required": false,
+      "notes": "Passkey (WebAuthn) and OIDC flows are wired into builtin auth; perimeter mode uses Cloudflare Access/Tailscale in internal/auth/perimeter.go."
+    },
+    {
+      "name": "casbin",
+      "required": true,
+      "status": "implemented",
+      "dependency": "github.com/casbin/casbin/v2",
+      "import_evidence": "internal/mesh/authorizer.go",
+      "approval_required": false,
+      "notes": "Casbin enforcer compiles ACL/invoke policies at runtime; real k3d E2E passed for policy manifests and isolate-runner access rejection. REQ-07 cross-namespace CNI denial (isolate-runner:8082, control Service 443), unsigned admin API 401, legitimate gateway public route 200, and workload-to-workload denial were verified in real k3d (M1-20)."
+    },
+    {
+      "name": "robfig/cron",
+      "required": false,
+      "status": "planned",
+      "dependency": "github.com/robfig/cron/v3",
+      "import_evidence": null,
+      "approval_required": false,
+      "notes": "Roadmap M2 cron triggers; M1 rejects cron/once triggers and renders no CronJob. Not in go.mod."
+    },
+    {
+      "name": "kong + gopkg.in/yaml.v3 + invopop/jsonschema",
+      "required": true,
+      "status": "implemented",
+      "dependency": [
+        "github.com/alecthomas/kong",
+        "gopkg.in/yaml.v3",
+        "github.com/invopop/jsonschema"
+      ],
+      "import_evidence": [
+        "internal/cli/cli.go",
+        "internal/configspec/parse.go",
+        "internal/configspec/schema.go"
+      ],
+      "approval_required": false,
+      "notes": "CLI parsing, strict YAML config parsing/canonicalization, and JSON Schema generation are used at runtime."
+    },
+    {
+      "name": "OpenTelemetry Go SDK",
+      "required": false,
+      "status": "planned",
+      "dependency": "go.opentelemetry.io/otel",
+      "import_evidence": null,
+      "approval_required": false,
+      "notes": "Roadmap M3 lightweight distributed tracing; structured logging with log/slog is implemented, OTel is not in go.mod."
+    },
+    {
+      "name": "Sharded Map + TTL Heap KVS (built-in)",
+      "required": true,
+      "status": "implemented",
+      "dependency": "go 1.27.0",
+      "import_evidence": "internal/data/kv/kv.go",
+      "approval_required": false,
+      "notes": "Implemented with the Go standard library under internal/data/kv, including TTL, namespaces, leases, and fencing tokens; no external process or dependency."
+    },
+    {
+      "name": "SolidJS v2",
+      "required": true,
+      "status": "implemented",
+      "dependency": "solid-js",
+      "import_evidence": "apps/web/src/app.tsx",
+      "approval_required": false,
+      "notes": "solid-js 2.0.5 via pnpm catalog; @solidjs/web renderer is used in apps/web/src/index.tsx."
+    },
+    {
+      "name": "CSS Modules",
+      "required": true,
+      "status": "implemented",
+      "dependency": "vite-plus",
+      "import_evidence": [
+        "apps/web/.config/vite.config.ts",
+        "apps/web/src/components/code-editor.tsx"
+      ],
+      "approval_required": false,
+      "notes": "Vite Plus builds CSS Modules (*.module.css imports) with zero runtime CSS-in-JS overhead; there is no separate css-modules package dependency."
+    },
+    {
+      "name": "ui-sdk",
+      "required": true,
+      "status": "implemented",
+      "dependency": ["@ui-sdk/core", "@ui-sdk/solid"],
+      "import_evidence": ["apps/web/src/index.tsx", "apps/web/package.json"],
+      "approval_required": false,
+      "notes": "D-5 approved: @ui-sdk/core and @ui-sdk/solid 0.1.0-beta.26 are adopted via pnpm catalog; layer.css is imported in apps/web/src/index.tsx, optimizeDeps excludes @ui-sdk/core, and shared UI primitives/screens use @ui-sdk/solid components (Stage 5 complete; REQ-09 audit PASS)."
+    },
+    {
+      "name": "Adobe Spectrum 2",
+      "required": true,
+      "status": "implemented",
+      "dependency": "@spectrum-css/tokens",
+      "import_evidence": ["apps/web/src/index.tsx", "apps/web/src/global.css"],
+      "approval_required": false,
+      "notes": "D-5 approved: official Spectrum 2 Solid components do not exist, so Spectrum 2 is built with @spectrum-css/tokens 16.0.2 token CSS (global/light/dark/medium imported via the Vite pipeline), global.css variables mapped to Spectrum 2 tokens, light/dark prefers-color-scheme theme classes, and @ui-sdk/solid beta components."
+    },
+    {
+      "name": "TanStack Solid group",
+      "required": true,
+      "status": "implemented",
+      "dependency": [
+        "@tanstack/solid-router",
+        "@tanstack/solid-query",
+        "@tanstack/solid-table",
+        "@tanstack/solid-virtual",
+        "@tanstack/solid-form",
+        "@tanstack/solid-hotkeys",
+        "@tanstack/solid-pacer",
+        "@tanstack/solid-db",
+        "@tanstack/solid-store",
+        "@tanstack/solid-devtools"
+      ],
+      "import_evidence": ["apps/web/package.json", "pnpm-workspace.yaml"],
+      "approval_required": false,
+      "notes": "D-5 approved (including alpha/rc): all TanStack Solid packages are adopted via the pnpm catalog and installed in apps/web/package.json. solid-router, solid-query, solid-virtual, solid-hotkeys, solid-store and solid-devtools are used directly; solid-table/form/pacer/db are incompatible with Solid 2 (issue #2342), so runtime uses @tanstack/table-core, form-core, pacer and db plus thin adapters (_table*.ts, _form.ts, _pacer.ts, _db.ts)."
+    },
+    {
+      "name": "@connectrpc/connect-web",
+      "required": true,
+      "status": "implemented",
+      "dependency": "@connectrpc/connect-web",
+      "import_evidence": "apps/web/src/client.client.ts",
+      "approval_required": false,
+      "notes": "Used via createConnectTransport in client.client.ts and generated @motherbase/api clients; pinned through pnpm catalog 2.4.2."
+    },
+    {
+      "name": "CodeMirror 6",
+      "required": true,
+      "status": "implemented",
+      "dependency": [
+        "@codemirror/lang-sql",
+        "@codemirror/lang-yaml",
+        "@codemirror/state",
+        "@codemirror/view",
+        "codemirror"
+      ],
+      "import_evidence": "apps/web/src/components/code-editor.tsx",
+      "approval_required": false,
+      "notes": "Used for YAML/SQL editors in code-editor.tsx."
+    },
+    {
+      "name": "@dschz/solid-flow + elkjs",
+      "required": false,
+      "status": "planned",
+      "dependency": ["@dschz/solid-flow", "elkjs"],
+      "import_evidence": null,
+      "approval_required": false,
+      "notes": "D-5 approved: deferred to M2 (topology diagram). Not introduced in M1; no graph UI or dependency yet."
+    },
+    {
+      "name": "uPlot (@dschz/solid-uplot)",
+      "required": true,
+      "status": "implemented",
+      "dependency": ["uplot", "@dschz/solid-uplot"],
+      "import_evidence": [
+        "apps/web/src/components/cpu-history-chart.tsx",
+        "apps/web/src/screens/overview-page.tsx"
+      ],
+      "approval_required": false,
+      "notes": "D-5 approved: @dschz/solid-uplot 1.4.1 with uplot 1.6.32 replaces the custom SVG CPU history chart in overview-page.tsx and renders the real _metrics.ts history; safe syncRect adapter (_uplot-safe-sync-rect.ts) suppresses the ResizeObserver crash in @dschz/solid-uplot 1.4.1."
+    }
+  ]
+}

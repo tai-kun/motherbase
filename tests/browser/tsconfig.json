@@ -1,0 +1,9 @@
+{
+  "extends": "../../.config/tsconfig.pkg.node.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["./**/*.ts"]
+}

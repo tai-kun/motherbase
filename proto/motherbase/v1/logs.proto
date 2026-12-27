@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package motherbase.v1;
+
+option go_package = "github.com/tai-kun/motherbase/gen/go/motherbase/v1;motherbasev1";
+
+// LogEntry is a single structured log record; timestamp is RFC3339 UTC.
+message LogEntry {
+  int64 id = 1;
+  string timestamp = 2;
+  string level = 3;
+  string source = 4;
+  string workload = 5;
+  string message = 6;
+  string attrs_json = 7;
+}
+
+// ListLogsRequest filters logs. Entries are always returned ascending by id.
+// after_id and before_id are exclusive bounds. When both are 0 and limit > 0,
+// the newest matching entries up to limit are returned, still ascending by id.
+// When only before_id > 0, the newest matching entries before before_id up to
+// limit are returned, still ascending by id. When after_id > 0, entries after
+// after_id are returned in ascending id order (bounded by before_id if also set).
+// limit defaults to 200 and is capped at 1000; negative limit is invalid.
+// query matches the message only, using a case-insensitive substring match.
+message ListLogsRequest {
+  int64 after_id = 1;
+  int64 before_id = 2;
+  int32 limit = 3;
+  string workload = 4;
+  string level = 5;
+  string query = 6;
+}
+
+message ListLogsResponse {
+  repeated LogEntry entries = 1;
+  // next_after_id is the id of the last entry returned, or 0 when entries is
+  // empty. Pass it as after_id to fetch the next forward page.
+  int64 next_after_id = 2;
+  // has_more is true when additional matching entries exist beyond this page.
+  bool has_more = 3;
+}
+
+// WatchLogsRequest streams backlog entries after after_id, then live entries.
+message WatchLogsRequest {
+  int64 after_id = 1;
+  string workload = 2;
+  string level = 3;
+}
+
+service LogService {
+  rpc ListLogs(ListLogsRequest) returns (ListLogsResponse);
+  rpc WatchLogs(WatchLogsRequest) returns (stream LogEntry);
+}

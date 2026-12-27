@@ -1,0 +1,149 @@
+:root {
+  color-scheme: light dark;
+  --font-sans: var(--spectrum-sans-font-family-stack);
+  --font-mono: var(--spectrum-code-font-family-stack);
+  --color-bg: var(--spectrum-background-layer-1-color);
+  --color-surface: var(--spectrum-background-layer-2-color);
+  --color-surface-raised: var(--spectrum-background-elevated-color);
+  --color-surface-sunken: var(--spectrum-background-pasteboard-color);
+  --color-overlay: rgba(var(--spectrum-black-rgb), var(--spectrum-overlay-opacity, 0.48));
+  --color-border: var(--spectrum-gray-300);
+  --color-border-strong: var(--spectrum-gray-400);
+  --color-text: var(--spectrum-neutral-content-color-default);
+  --color-text-secondary: var(--spectrum-neutral-subdued-content-color-default);
+  --color-text-muted: var(--spectrum-gray-600);
+  --color-accent: var(--spectrum-accent-content-color-default);
+  --color-accent-hover: var(--spectrum-accent-content-color-hover);
+  --color-on-accent-soft: var(--spectrum-accent-content-color-default);
+  --color-accent-soft: var(--spectrum-accent-subtle-background-color-default);
+  --color-accent-border: var(--spectrum-blue-300);
+  --color-on-accent: var(--spectrum-gray-25);
+  --color-success: var(--spectrum-positive-color-900);
+  --color-on-success-soft: var(--spectrum-positive-color-1100);
+  --color-success-soft: var(--spectrum-positive-subtle-background-color-default);
+  --color-success-border: var(--spectrum-positive-color-400);
+  --color-warning: var(--spectrum-notice-color-1000);
+  --color-warning-soft: var(--spectrum-notice-subtle-background-color-default);
+  --color-warning-border: var(--spectrum-notice-color-400);
+  --color-danger: #c22b2f;
+  --color-danger-hover: #a51f24;
+  --color-on-danger: #ffffff;
+  --color-danger-soft: var(--spectrum-negative-subtle-background-color-default);
+  --color-danger-border: var(--spectrum-negative-color-400);
+  --color-info: var(--spectrum-informative-color-900);
+  --color-info-soft: var(--spectrum-informative-subtle-background-color-default);
+  --color-info-border: var(--spectrum-informative-color-400);
+  --color-code-bg: var(--spectrum-background-pasteboard-color);
+  --color-focus: var(--spectrum-focus-indicator-color);
+  --color-chart-line: var(--spectrum-informative-background-color-default);
+  --color-chart-fill: rgba(var(--spectrum-blue-900-rgb), 0.14);
+  --shadow-card: 0 1px 2px var(--spectrum-drop-shadow-color-100);
+  --shadow-popover:
+    0 8px 24px var(--spectrum-drop-shadow-color-200), 0 0 0 1px var(--spectrum-gray-200);
+  --radius-s: var(--spectrum-corner-radius-75);
+  --radius-m: var(--spectrum-corner-radius-500);
+  --radius-l: var(--spectrum-corner-radius-700);
+  --radius-pill: 999px;
+  --sidebar-width: 232px;
+  --topbar-height: 56px;
+  --content-max-width: 1280px;
+  --transition-fast: 120ms ease;
+  --focus-ring: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-focus);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-danger: #ff8a8a;
+    --color-danger-hover: #ffaaaa;
+    --color-on-danger: #2a0d0e;
+    --color-on-accent-soft: var(--spectrum-blue-1100);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--color-accent);
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-accent-soft);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

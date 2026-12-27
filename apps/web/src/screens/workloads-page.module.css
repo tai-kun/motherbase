@@ -1,0 +1,35 @@
+.fileField {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nestedField {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.messageLabel {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.selectableRow {
+  cursor: pointer;
+}
+
+.cellButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-weight: 600;
+  text-align: left;
+}
+
+.cellButton:hover {
+  text-decoration: underline;
+}

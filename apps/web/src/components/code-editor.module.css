@@ -1,0 +1,20 @@
+.editor {
+  height: 420px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-code-bg);
+}
+
+.editor :global(.cm-editor) {
+  height: 100%;
+}
+
+.editor :global(.cm-scroller) {
+  overflow: auto;
+  font-family: var(--font-mono);
+}
+
+.compact {
+  height: 220px;
+}

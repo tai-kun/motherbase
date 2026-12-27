@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package motherbase.v1;
+
+option go_package = "github.com/tai-kun/motherbase/gen/go/motherbase/v1;motherbasev1";
+
+// HostMetrics is a point-in-time snapshot of host resource usage; collected_at is RFC3339 UTC.
+message HostMetrics {
+  double cpu_percent = 1;
+  int32 cpu_count = 2;
+  uint64 memory_total_bytes = 3;
+  uint64 memory_used_bytes = 4;
+  uint64 disk_total_bytes = 5;
+  uint64 disk_used_bytes = 6;
+  double load1 = 7;
+  double load5 = 8;
+  double load15 = 9;
+  uint64 uptime_seconds = 10;
+  string hostname = 11;
+  string collected_at = 12;
+}
+
+message GetHostMetricsRequest {}
+
+message GetHostMetricsResponse {
+  HostMetrics metrics = 1;
+}
+
+service HostService {
+  rpc GetHostMetrics(GetHostMetricsRequest) returns (GetHostMetricsResponse);
+}
