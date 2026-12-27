@@ -284,7 +284,7 @@ export async function expectTitle(page: Page, title: string): Promise<void> {
 }
 
 export async function gotoRoute(page: Page, route: RouteId): Promise<void> {
-  const link = page.locator(`#app-sidebar a[href="#/${route}"]`);
+  const link = page.locator(`#app-sidebar a[href="/#/${route}"]`);
   const menuButton = page.locator('button[aria-controls="app-sidebar"]');
   if (
     (await menuButton.isVisible()) &&

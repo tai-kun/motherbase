@@ -268,7 +268,7 @@ test("renders editor, handles dirty reload, validates, pushes read-only, persist
     name: "破棄して再読込",
     exact: true,
   });
-  await expectModuleClass(confirmReload, /buttonDanger/u);
+  await expectModuleClass(confirmReload, /_danger_/u);
   await expectContrast(confirmReload, 4.5);
   await confirmReload.click();
   await expect(dialog).toHaveCount(0);
@@ -319,7 +319,7 @@ test("renders editor, handles dirty reload, validates, pushes read-only, persist
     name: "反映",
     exact: true,
   });
-  await expectModuleClass(pushButton, /buttonPrimary/u);
+  await expectModuleClass(pushButton, /_primary_/u);
   await expectContrast(pushButton, 4.5);
 
   let interceptedPush = false;

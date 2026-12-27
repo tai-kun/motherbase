@@ -27,7 +27,7 @@ async function abortRoute(route: Route): Promise<void> {
 }
 
 async function gotoRoute(page: Page, route: RouteId): Promise<void> {
-  const link = page.locator(`#app-sidebar a[href="#/${route}"]`);
+  const link = page.locator(`#app-sidebar a[href="/#/${route}"]`);
   const menuButton = page.locator('button[aria-controls="app-sidebar"]');
   if (
     (await menuButton.isVisible()) &&

@@ -37,7 +37,7 @@ test("setup admin via UI, create token, CLI push workload, gateway marker", asyn
 
   await setupAdminViaUi(page, handle);
   const sidebar = page.locator("#app-sidebar");
-  await expect(sidebar.locator('a[href^="#/"]')).toHaveCount(10);
+  await expect(sidebar.locator('a[href^="/#/"]')).toHaveCount(10);
   const sidebarText = (await sidebar.textContent()) ?? "";
   expect(sidebarText).toContain("admin");
   expect(sidebarText).toContain("管理者");
@@ -67,7 +67,7 @@ test("setup admin via UI, create token, CLI push workload, gateway marker", asyn
     name: "すべて更新",
     exact: true,
   });
-  await expectModuleClass(refreshButton, /buttonPrimary/u);
+  await expectModuleClass(refreshButton, /_primary_/u);
   await expectContrast(refreshButton, 4.5);
   await expectContrast(page.locator('section[aria-labelledby="host-heading"] h2'), 4.5);
 
@@ -139,10 +139,15 @@ test("setup admin via UI, create token, CLI push workload, gateway marker", asyn
   await gotoRoute(page, "overview");
   await expectRoute(page, "overview");
   const workloadsCard = page.locator('section[aria-labelledby="workloads-heading"]');
+  const configCard = page.locator('section[aria-labelledby="config-heading"]');
+  // Act / Assert: CLI seed happened while the shell was open; the manual refresh pulls it in.
+  const refreshAll = page.getByRole("button", {
+    name: /^(すべて更新|更新中…)$/u,
+  });
+  await refreshAll.click();
   await expect(workloadsCard).toContainText("ui-demo");
   await expect(workloadsCard).toContainText("稼働中");
   await expect(workloadsCard).toContainText("js-isolate・公開");
-  const configCard = page.locator('section[aria-labelledby="config-heading"]');
   await expect(configCard).toContainText("#1");
   await expect(configCard).toContainText("render seed");
   await expect(hostSection).toContainText("CPU 使用率");

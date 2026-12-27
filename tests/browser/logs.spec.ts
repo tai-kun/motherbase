@@ -58,7 +58,7 @@ async function maxRowId(page: Page): Promise<number> {
 
 async function navigateViaSidebar(page: Page, route: "logs" | "overview"): Promise<void> {
   const sidebar = page.locator("#app-sidebar");
-  const link = sidebar.locator(`a[href="#/${route}"]`);
+  const link = sidebar.locator(`a[href="/#/${route}"]`);
   if ((await sidebar.getAttribute("aria-hidden")) === "true") {
     await page
       .getByRole("button", {
@@ -369,7 +369,7 @@ test("logs live tail start, trigger, pause, resume deduplication, stop, and rout
   expect(new Set(finalIds).size).toBe(finalIds.length);
 });
 
-test("logs many entries scroll inside the list without document overflow", async ({
+test("logs list virtualizes many entries with in-list scrolling and query filtering", async ({
   page,
   fresh: handle,
 }) => {
@@ -382,20 +382,74 @@ test("logs many entries scroll inside the list without document overflow", async
   }
   await gotoRoute(page, "logs");
   await expectRoute(page, "logs");
-
-  // Assert
+  const list = page.locator("ol");
   const rows = page.locator("ol li");
-  await expect.poll(async () => rows.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(30);
+  const counter = page
+    .locator('section[aria-labelledby="log-list-heading"]')
+    .getByText(/件を表示（最終受信 ID/u);
+  await expect
+    .poll(async () => counter.textContent(), { timeout: 15_000 })
+    .toMatch(/31 \/ 31 件を表示/u);
+
+  // Assert: the virtualizer renders only a window of the 31 entries.
+  const rendered = await rows.count();
+  expect(rendered).toBeGreaterThan(0);
+  expect(rendered, "virtualizer must not mount every log row").toBeLessThan(31);
   await expectNoHOverflow(page);
-  const listMetrics = await page.locator("ol").evaluate((element) => ({
+  const listMetrics = await list.evaluate((element) => ({
     overflowY: getComputedStyle(element).overflowY,
     clientHeight: element.clientHeight,
     scrollHeight: element.scrollHeight,
   }));
   expect(listMetrics.overflowY).toBe("auto");
   expect(listMetrics.clientHeight).toBeLessThanOrEqual(560);
-  expect(listMetrics.scrollHeight).toBeGreaterThan(listMetrics.clientHeight);
+  await expect
+    .poll(async () => list.evaluate((element) => element.scrollHeight), { timeout: 15_000 })
+    .toBeGreaterThan(listMetrics.clientHeight);
+
+  // Act / Assert: scrolling inside the list reveals the newest row and swaps the rendered window.
+  const idsBeforeScroll = await rowIds(page);
+  await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect.poll(async () => maxRowId(page), { timeout: 15_000 }).toBe(31);
+  const idsAfterScroll = await rowIds(page);
+  expect(
+    idsAfterScroll.filter((id) => !idsBeforeScroll.includes(id)),
+    "scrolling must mount rows outside the initial window",
+  ).not.toHaveLength(0);
+  const bottomMetrics = await list.evaluate((element) => ({
+    scrollTop: element.scrollTop,
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+  }));
+  expect(bottomMetrics.scrollTop + bottomMetrics.clientHeight).toBeGreaterThanOrEqual(
+    bottomMetrics.scrollHeight - 5,
+  );
+
+  // Act / Assert: scrolling back to the top restores the oldest rows.
+  await list.evaluate((element) => element.scrollTo(0, 0));
+  await expect.poll(async () => Math.min(...(await rowIds(page))), { timeout: 15_000 }).toBe(1);
+
+  // Act / Assert: the search query narrows the virtualized list client-side.
+  const queryInput = page.locator("#log-query");
+  await queryInput.fill("7");
+  await expect
+    .poll(async () => counter.textContent(), { timeout: 15_000 })
+    .toMatch(/3 \/ 31 件を表示/u);
+  const filteredScrollHeight = await list.evaluate((element) => element.scrollHeight);
+  expect(filteredScrollHeight).toBeLessThan(listMetrics.scrollHeight);
+  await queryInput.fill("no-such-render-log-entry");
+  await expect(page.getByText("一致するログがありません", { exact: true })).toBeVisible();
+  await expect
+    .poll(async () => counter.textContent(), { timeout: 15_000 })
+    .toMatch(/0 \/ 31 件を表示/u);
+
+  // Act / Assert: clearing the query restores the full list.
+  await queryInput.fill("");
+  await expect
+    .poll(async () => counter.textContent(), { timeout: 15_000 })
+    .toMatch(/31 \/ 31 件を表示/u);
   await expect(
     page.locator("ol li").filter({ hasText: "configuration pushed" }).first(),
   ).toBeVisible();
+  await expect(page.locator('[role="alert"]')).toHaveCount(0);
 });

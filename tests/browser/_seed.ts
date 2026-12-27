@@ -421,7 +421,7 @@ export async function fetchGatewayMarker(
   handle: BackendHandle,
   expectedBody = GATEWAY_MARKER,
 ): Promise<{ readonly body: string; readonly status: number; readonly contentType: string }> {
-  const response = await fetch(`${handle.baseUrl}${WORKLOAD_ROUTE}`, {
+  const response = await fetch(`${handle.workloadUrl}${WORKLOAD_ROUTE}`, {
     signal: AbortSignal.timeout(5000),
   });
   const body = await response.text();
