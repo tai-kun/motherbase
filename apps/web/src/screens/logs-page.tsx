@@ -333,7 +333,7 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
   };
 
   const visibleEntries = createMemo(() => {
-    const query = appliedQuery();
+    const query = (historyLoading() ? appliedQuery() : debouncedQuery().trim()).trim();
     if (query === "") {
       return entries();
     }

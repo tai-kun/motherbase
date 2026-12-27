@@ -3,20 +3,14 @@ import type { APIToken, MotherbaseClients } from "@motherbase/api";
 import { Role } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
-import type { ColumnDef } from "@tanstack/solid-table";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { Show, createMemo, createSignal } from "solid-js";
 
 import { hasErrorCode, describeError } from "../_errors.js";
 import { formatTimestamp } from "../_format.js";
 import { roleLabel } from "../_labels.js";
 import { queryDataOrNull, tokensQueryOptions } from "../_queries.js";
-import {
-  renderCell,
-  createTable,
-  renderHeader,
-  tableFeatures,
-  createColumnHelper,
-} from "../_table.js";
+import { DataTable, tableFeatures, createColumnHelper } from "../components/data-table.js";
+import type { ColumnDef } from "../components/data-table.js";
 import {
   Badge,
   Input,
@@ -245,14 +239,6 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
       }),
     ]);
 
-  const table = createTable({
-    features: tokenTableFeatures,
-    columns,
-    get data() {
-      return tokens() ?? [];
-    },
-  });
-
   return (
     <div class={shared["page"]}>
       <header class={shared["pageHeader"]}>
@@ -417,35 +403,12 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
                   />
                 }
               >
-                <div class={shared["tableWrap"]}>
-                  <table class={shared["table"]}>
-                    <caption class={shared["srOnly"]}>API トークン一覧</caption>
-                    <thead>
-                      <For each={table.getHeaderGroups()}>
-                        {(headerGroup) => (
-                          <tr>
-                            <For each={headerGroup.headers}>
-                              {(header) => <th scope="col">{renderHeader(header)}</th>}
-                            </For>
-                          </tr>
-                        )}
-                      </For>
-                    </thead>
-                    <tbody>
-                      <For each={table.getRowModel().rows}>
-                        {(row) => (
-                          <tr>
-                            <For each={row.getAllCells()}>
-                              {(cell) => (
-                                <td class={tokenCellClass(cell.column.id)}>{renderCell(cell)}</td>
-                              )}
-                            </For>
-                          </tr>
-                        )}
-                      </For>
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable
+                  data={tokens() ?? []}
+                  caption="API トークン一覧"
+                  columns={columns}
+                  getCellClass={(columnId) => tokenCellClass(columnId)}
+                />
               </Show>
             </Show>
           </div>

@@ -2,20 +2,14 @@ import type { SecretMetadata, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
 import type { FormOptions } from "@tanstack/solid-form";
 import { useQuery } from "@tanstack/solid-query";
-import type { ColumnDef } from "@tanstack/solid-table";
-import { For, Show, createSignal } from "solid-js";
+import { Show, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
 import { createForm } from "../_form.js";
 import { formatTimestamp } from "../_format.js";
 import { queryDataOrNull, secretsQueryOptions } from "../_queries.js";
-import {
-  renderCell,
-  createTable,
-  renderHeader,
-  tableFeatures,
-  createColumnHelper,
-} from "../_table.js";
+import { DataTable, tableFeatures, createColumnHelper } from "../components/data-table.js";
+import type { ColumnDef } from "../components/data-table.js";
 import {
   Badge,
   Input,
@@ -213,14 +207,6 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
       }),
     ]);
 
-  const table = createTable({
-    features: secretTableFeatures,
-    columns,
-    get data() {
-      return secrets() ?? [];
-    },
-  });
-
   return (
     <div class={shared["page"]}>
       <header class={shared["pageHeader"]}>
@@ -269,24 +255,19 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
             <div class={shared["toolbar"]}>
               <form.Field name="name">
                 {(field) => (
-                  <div class={shared["field"]}>
-                    <Input
-                      id="secret-name"
-                      name="name"
-                      type="text"
-                      label="シークレット名"
-                      title="大文字英字・数字・アンダースコア（先頭は英字または _）"
-                      value={field().value}
-                      pattern="[A-Z_][A-Z0-9_]*"
-                      spellcheck={false}
-                      placeholder="例: DATABASE_PASSWORD"
-                      autocomplete="off"
-                      onValueChange={(next) => field().handleChange(next)}
-                    />
-                    <span class={shared["muted"]}>
-                      大文字英字・数字・アンダースコア（先頭は英字または _）
-                    </span>
-                  </div>
+                  <Input
+                    id="secret-name"
+                    name="name"
+                    type="text"
+                    label="シークレット名"
+                    title="大文字英字・数字・アンダースコア（先頭は英字または _）"
+                    value={field().value}
+                    pattern="[A-Z_][A-Z0-9_]*"
+                    spellcheck={false}
+                    placeholder="例: DATABASE_PASSWORD"
+                    autocomplete="off"
+                    onValueChange={(next) => field().handleChange(next)}
+                  />
                 )}
               </form.Field>
               <form.Field name="value">
@@ -345,33 +326,11 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
                 />
               }
             >
-              <div class={shared["tableWrap"]}>
-                <table class={shared["table"]}>
-                  <caption class={shared["srOnly"]}>シークレットのメタデータ一覧</caption>
-                  <thead>
-                    <For each={table.getHeaderGroups()}>
-                      {(headerGroup) => (
-                        <tr>
-                          <For each={headerGroup.headers}>
-                            {(header) => <th scope="col">{renderHeader(header)}</th>}
-                          </For>
-                        </tr>
-                      )}
-                    </For>
-                  </thead>
-                  <tbody>
-                    <For each={table.getRowModel().rows}>
-                      {(row) => (
-                        <tr>
-                          <For each={row.getAllCells()}>
-                            {(cell) => <td>{renderCell(cell)}</td>}
-                          </For>
-                        </tr>
-                      )}
-                    </For>
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                data={secrets() ?? []}
+                caption="シークレットのメタデータ一覧"
+                columns={columns}
+              />
             </Show>
           </Show>
           <Show when={secrets() === null && error() === null}>

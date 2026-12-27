@@ -34,6 +34,38 @@ function normalizePreference(value: unknown): ThemePreference {
   return value === "light" || value === "dark" || value === "system" ? value : "system";
 }
 
+function storedPreference(raw: string | null): ThemePreference | null {
+  if (raw === null) {
+    return null;
+  }
+  const match = /"preference"\s*:\s*"(system|light|dark)"/u.exec(raw);
+  const value = match?.[1];
+  if (value === "light" || value === "dark" || value === "system") {
+    return value;
+  }
+
+  return null;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== THEME_STORAGE_KEY) {
+      return;
+    }
+    const preference = storedPreference(event.newValue);
+    if (preference === null) {
+      return;
+    }
+    if (
+      event.newValue !== null &&
+      window.localStorage.getItem(THEME_STORAGE_KEY) !== event.newValue
+    ) {
+      window.localStorage.setItem(THEME_STORAGE_KEY, event.newValue);
+    }
+    setPreferenceState(preference);
+  });
+}
+
 function setPreferenceState(preference: ThemePreference): void {
   themeState.set((previous) =>
     previous.preference === preference
@@ -58,6 +90,10 @@ function applyTheme(state: ThemeState): void {
   applyColorScheme(document.documentElement, dark);
 }
 
+themeState.subscribe((state) => {
+  applyTheme(state);
+});
+
 themeCollection.subscribeChanges(
   (changes) => {
     for (const change of changes) {
@@ -74,7 +110,15 @@ themeCollection.subscribeChanges(
 /** テーマ設定を更新し、localStorage と全タブへ同期します。 */
 export function setThemePreference(preference: ThemePreference): void {
   const nextPreference = normalizePreference(preference);
-  if (themeCollection.get("preference") === undefined) {
+  const existing = themeCollection.get("preference");
+  const persisted = window.localStorage.getItem(THEME_STORAGE_KEY);
+  if (existing === undefined) {
+    themeCollection.insert({
+      id: "preference",
+      preference: nextPreference,
+    });
+  } else if (persisted === null) {
+    themeCollection.delete("preference");
     themeCollection.insert({
       id: "preference",
       preference: nextPreference,
@@ -107,6 +151,9 @@ export function initSpectrumTheme(): void {
   for (const className of SPECTRUM_BASE_CLASSES) {
     root.classList.add(className);
   }
+  if (window.localStorage.getItem(THEME_STORAGE_KEY) === null) {
+    setPreferenceState("system");
+  }
   const updateFromMedia = (): void => {
     themeState.set((previous) =>
       previous.systemDark === media.matches
@@ -123,11 +170,7 @@ export function initSpectrumTheme(): void {
   updateFromMedia();
   applyTheme(themeState.get());
   media.addEventListener("change", mediaListener);
-  const subscription = themeState.subscribe((state) => {
-    applyTheme(state);
-  });
   detachTheme = () => {
     media.removeEventListener("change", mediaListener);
-    subscription.unsubscribe();
   };
 }

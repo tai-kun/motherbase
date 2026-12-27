@@ -1,8 +1,7 @@
 import type { Artifact, ConfigRevision, WorkloadStatus, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
-import type { ColumnDef } from "@tanstack/solid-table";
-import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
+import { Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { validateArtifactUpload, resolveArtifactMediaType } from "../_artifacts.js";
 import { ElementRef } from "../_element-ref.js";
@@ -16,14 +15,9 @@ import {
   artifactsQueryOptions,
   workloadsQueryOptions,
 } from "../_queries.js";
-import {
-  renderCell,
-  createTable,
-  renderHeader,
-  tableFeatures,
-  createColumnHelper,
-} from "../_table.js";
 import { formatReplicas, workloadStatusLabel, rollbackGenerationOptions } from "../_workloads.js";
+import { DataTable, tableFeatures, createColumnHelper } from "../components/data-table.js";
+import type { ColumnDef } from "../components/data-table.js";
 import {
   Badge,
   Input,
@@ -476,14 +470,6 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
       }),
     ]);
 
-  const workloadTable = createTable({
-    features: workloadTableFeatures,
-    columns: workloadColumns,
-    get data() {
-      return workloads() ?? [];
-    },
-  });
-
   const artifactColumns: ColumnDef<typeof workloadTableFeatures, Artifact, unknown>[] =
     artifactColumnHelper.columns([
       artifactColumnHelper.display({
@@ -520,14 +506,6 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
         header: "メディアタイプ",
       }),
     ]);
-
-  const artifactTable = createTable({
-    features: workloadTableFeatures,
-    columns: artifactColumns,
-    get data() {
-      return sortedArtifacts();
-    },
-  });
 
   const openRollback = (): void => {
     setRollbackGeneration(0n);
@@ -647,44 +625,16 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
               </div>
               <span class={shared["muted"]}>{workloads()?.length ?? 0} 件</span>
             </div>
-            <div class={shared["tableWrap"]}>
-              <table class={shared["table"]}>
-                <caption class={shared["srOnly"]}>ワークロード一覧</caption>
-                <thead>
-                  <For each={workloadTable.getHeaderGroups()}>
-                    {(headerGroup) => (
-                      <tr>
-                        <For each={headerGroup.headers}>
-                          {(header) => <th scope="col">{renderHeader(header)}</th>}
-                        </For>
-                      </tr>
-                    )}
-                  </For>
-                </thead>
-                <tbody>
-                  <For each={workloadTable.getRowModel().rows}>
-                    {(row) => (
-                      <tr
-                        class={styles["selectableRow"]}
-                        onClick={() => handleSelect(row.original.name)}
-                        aria-selected={currentName() === row.original.name ? "true" : "false"}
-                      >
-                        <For each={row.getAllCells()}>
-                          {(cell) => (
-                            <td
-                              class={workloadCellClass(cell.column.id)}
-                              title={workloadCellTitle(cell.column.id, cell.row.original)}
-                            >
-                              {renderCell(cell)}
-                            </td>
-                          )}
-                        </For>
-                      </tr>
-                    )}
-                  </For>
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              data={workloads() ?? []}
+              caption="ワークロード一覧"
+              columns={workloadColumns}
+              getRowClass={() => styles["selectableRow"]}
+              getCellClass={(columnId) => workloadCellClass(columnId)}
+              getCellTitle={(columnId, workload) => workloadCellTitle(columnId, workload)}
+              getRowSelected={(workload) => (currentName() === workload.name ? "true" : "false")}
+              onRowClick={(workload) => handleSelect(workload.name)}
+            />
           </section>
 
           <Show when={selectedWorkload()}>
@@ -806,43 +756,15 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                           />
                         }
                       >
-                        <div class={shared["tableWrap"]}>
-                          <table class={shared["table"]}>
-                            <caption class={shared["srOnly"]}>成果物一覧</caption>
-                            <thead>
-                              <For each={artifactTable.getHeaderGroups()}>
-                                {(headerGroup) => (
-                                  <tr>
-                                    <For each={headerGroup.headers}>
-                                      {(header) => <th scope="col">{renderHeader(header)}</th>}
-                                    </For>
-                                  </tr>
-                                )}
-                              </For>
-                            </thead>
-                            <tbody>
-                              <For each={artifactTable.getRowModel().rows}>
-                                {(row) => (
-                                  <tr>
-                                    <For each={row.getAllCells()}>
-                                      {(cell) => (
-                                        <td
-                                          class={artifactCellClass(cell.column.id)}
-                                          title={artifactCellTitle(
-                                            cell.column.id,
-                                            cell.row.original,
-                                          )}
-                                        >
-                                          {renderCell(cell)}
-                                        </td>
-                                      )}
-                                    </For>
-                                  </tr>
-                                )}
-                              </For>
-                            </tbody>
-                          </table>
-                        </div>
+                        <DataTable
+                          data={sortedArtifacts()}
+                          caption="成果物一覧"
+                          columns={artifactColumns}
+                          getCellClass={(columnId) => artifactCellClass(columnId)}
+                          getCellTitle={(columnId, artifact) =>
+                            artifactCellTitle(columnId, artifact)
+                          }
+                        />
                       </Show>
                     </Show>
                   </div>
