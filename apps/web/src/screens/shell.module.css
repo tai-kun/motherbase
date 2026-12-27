@@ -274,12 +274,12 @@
 
 .navLinkActive {
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-on-accent-soft);
 }
 
 .navLinkActive:hover {
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-on-accent-soft);
 }
 
 .navIcon {
@@ -292,7 +292,7 @@
 }
 
 .navLinkActive .navIcon {
-  color: var(--color-accent);
+  color: var(--color-on-accent-soft);
 }
 
 .sidebarFooter {
