@@ -1,20 +1,14 @@
 import type { Virtualizer as VirtualizerType } from "@tanstack/solid-virtual";
-import { onSettled, createEffect, createSignal } from "solid-js";
-
 // @tanstack/solid-virtual 3.14.4 imports solid-js/store and createComputed, which are Solid 1 APIs.
-import type {
-  Key,
-  Rect,
-  VirtualItem,
-  VirtualizerOptions,
-} from "../../../node_modules/.pnpm/node_modules/@tanstack/virtual-core/dist/esm/index.js";
+import type { Key, Rect, VirtualItem, VirtualizerOptions } from "@tanstack/virtual-core";
 import {
   Virtualizer,
   elementScroll,
   measureElement,
   observeElementRect,
   observeElementOffset,
-} from "../../../node_modules/.pnpm/node_modules/@tanstack/virtual-core/dist/esm/index.js";
+} from "@tanstack/virtual-core";
+import { onSettled, createEffect, createSignal } from "solid-js";
 
 export { measureElement, observeElementRect };
 export type { Key, Rect, VirtualItem };

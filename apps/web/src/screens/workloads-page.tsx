@@ -15,9 +15,9 @@ import {
   artifactsQueryOptions,
   workloadsQueryOptions,
 } from "../_queries.js";
+import { DataTable, tableFeatures, createColumnHelper } from "../_table.js";
+import type { ColumnDef } from "../_table.js";
 import { formatReplicas, workloadStatusLabel, rollbackGenerationOptions } from "../_workloads.js";
-import { DataTable, tableFeatures, createColumnHelper } from "../components/data-table.js";
-import type { ColumnDef } from "../components/data-table.js";
 import {
   Badge,
   Input,

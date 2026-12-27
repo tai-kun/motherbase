@@ -1,5 +1,7 @@
 // oxlint-disable quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- Thin compatibility adapter around @tanstack/form-core while @tanstack/solid-form 2.0-alpha resolves incompatible Solid 1 helpers
 import type { JSX } from "@solidjs/web";
+// @tanstack/solid-form 2.0.0-alpha.4 resolves solid-store 0.11.x, which imports the removed solid-js/web subpath on Solid 2.
+import { InternalFormApi } from "@tanstack/form-core/internals";
 import type {
   FormApi,
   FormOptions,
@@ -17,9 +19,6 @@ import {
   createUniqueId,
   createRenderEffect,
 } from "solid-js";
-
-// @tanstack/solid-form 2.0.0-alpha.4 resolves solid-store 0.11.x, which imports the removed solid-js/web subpath on Solid 2.
-import { InternalFormApi } from "../../../node_modules/.pnpm/node_modules/@tanstack/form-core/dist/internals.js";
 
 type CreateFormHook = <
   TFormData,

@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import type { RowData, ColumnDef } from "@tanstack/solid-table";
+import type { RowData, ColumnDef } from "@tanstack/table-core";
 import { For } from "solid-js";
 
 import {
