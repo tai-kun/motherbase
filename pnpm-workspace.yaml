@@ -23,6 +23,10 @@ blockExoticSubdeps: true
 # 宣言していないが、採用済みの全パッケージは Solid 2 上で動作させる方針 (依頼主承認済み)。
 overrides:
   "solid-js:peer": "2"
+  # GHSA-wp8c-jm64-5g84 (high, DoS): parse5 >=7.0.0 <8.1.1 を 8.1.1 以上へ強制。
+  # 経路は apps/web > @tanstack/solid-form > vite-plugin-solid > babel-preset-solid
+  # > babel-plugin-jsx-dom-expressions > parse5 のビルド時依存。5.x/6.x は非該当のため対象外。
+  "parse5@>=7.0.0 <8.1.1": "8.1.1"
 
 trustPolicy: no-downgrade
 trustPolicyExcludePrune: true
