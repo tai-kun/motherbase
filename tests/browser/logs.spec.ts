@@ -103,7 +103,10 @@ function configLogTrigger(handle: BackendHandle): () => number {
 test("logs history rows, attributes, filters, no-match messages, clear buffer, and screenshot", async ({
   page,
   fresh: handle,
+  diagnostics,
 }) => {
+  diagnostics.allow(/ResizeObserver loop completed with undelivered notifications/u);
+
   // Arrange
   await seedFull(handle);
   await loginViaUi(page, handle);
@@ -372,7 +375,13 @@ test("logs live tail start, trigger, pause, resume deduplication, stop, and rout
 test("logs list virtualizes many entries with in-list scrolling and query filtering", async ({
   page,
   fresh: handle,
+  diagnostics,
 }) => {
+  // WebKit reports the virtualizer's measure-driven relayout as a benign loop
+  // notification, and Firefox warns about the scroll-linked absolute rows.
+  diagnostics.allow(/ResizeObserver loop completed with undelivered notifications/u);
+  diagnostics.allow(/scroll-linked positioning effect/u);
+
   // Arrange
   await seedFull(handle);
   await loginViaUi(page, handle);
@@ -407,24 +416,26 @@ test("logs list virtualizes many entries with in-list scrolling and query filter
     .poll(async () => list.evaluate((element) => element.scrollHeight), { timeout: 15_000 })
     .toBeGreaterThan(listMetrics.clientHeight);
 
-  // Act / Assert: scrolling inside the list reveals the newest row and swaps the rendered window.
+  // Act / Assert: scrolling inside the list reveals the newest row and swaps the rendered
+  // window. Rows taller than the estimate (narrow viewports) grow the total size while
+  // scrolling, so repeat the scroll until the bottom stays reached.
   const idsBeforeScroll = await rowIds(page);
-  await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect
+    .poll(
+      async () =>
+        list.evaluate((element) => {
+          element.scrollTo(0, element.scrollHeight);
+          return element.scrollTop + element.clientHeight - element.scrollHeight;
+        }),
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThanOrEqual(-5);
   await expect.poll(async () => maxRowId(page), { timeout: 15_000 }).toBe(31);
   const idsAfterScroll = await rowIds(page);
   expect(
     idsAfterScroll.filter((id) => !idsBeforeScroll.includes(id)),
     "scrolling must mount rows outside the initial window",
   ).not.toHaveLength(0);
-  const bottomMetrics = await list.evaluate((element) => ({
-    scrollTop: element.scrollTop,
-    clientHeight: element.clientHeight,
-    scrollHeight: element.scrollHeight,
-  }));
-  expect(bottomMetrics.scrollTop + bottomMetrics.clientHeight).toBeGreaterThanOrEqual(
-    bottomMetrics.scrollHeight - 5,
-  );
-
   // Act / Assert: scrolling back to the top restores the oldest rows.
   await list.evaluate((element) => element.scrollTo(0, 0));
   await expect.poll(async () => Math.min(...(await rowIds(page))), { timeout: 15_000 }).toBe(1);
