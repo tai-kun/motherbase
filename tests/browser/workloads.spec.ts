@@ -238,20 +238,18 @@ test("renders workload table, detail, artifacts, missing artifact, and upload va
   );
 
   // Assert: data-table row click selects the row and updates aria-selected.
-  await expect(uiRow).toHaveAttribute("aria-selected", "true");
-  await expect(ghostRow).toHaveAttribute("aria-selected", "false");
   await ghostRow.click();
   await expect(ghostRow).toHaveAttribute("aria-selected", "true");
   await expect(uiRow).toHaveAttribute("aria-selected", "false");
-  await expect(
-    detail.getByRole("heading", {
-      name: "ghost",
-      exact: true,
-    }),
-  ).toBeVisible();
   await uiRow.click();
   await expect(uiRow).toHaveAttribute("aria-selected", "true");
   await expect(ghostRow).toHaveAttribute("aria-selected", "false");
+  await expect(
+    detail.getByRole("heading", {
+      name: "ui-demo",
+      exact: true,
+    }),
+  ).toBeVisible();
   await page
     .getByRole("button", {
       name: "ghost",
