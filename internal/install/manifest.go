@@ -36,9 +36,6 @@ type internalTLSBundle struct {
 
 const (
 	placeholderSecretValue = "<generated-at-install>"
-	hostProcVolumeName     = "host-proc"
-	hostProcMountPath      = "/host/proc"
-	hostProcEnvName        = "MOTHERBASE_HOST_PROC_ROOT"
 
 	internalTLSSecretName  = "motherbase-internal-tls"
 	internalTLSVolumeName  = "internal-tls"
@@ -598,7 +595,6 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 			envValue("MOTHERBASE_IMAGE", opts.Image),
 			envValue("MOTHERBASE_PUBLIC_URL", controlPublicURL(opts)),
 			envValue("MOTHERBASE_WORKLOAD_URL", workloadURL(opts)),
-			envValue(hostProcEnvName, hostProcMountPath),
 			envValue("TMPDIR", "/tmp"),
 			envValue(internalTLSListenEnv, fmt.Sprintf(":%d", internalTLSListenPort)),
 			envValue(internalTLSCertEnv, internalTLSMountPath+"/tls.crt"),
@@ -616,7 +612,6 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 		"volumeMounts": []map[string]any{
 			{"name": "motherbase-data", "mountPath": "/var/lib/motherbase"},
 			{"name": "tmp", "mountPath": "/tmp"},
-			{"name": hostProcVolumeName, "mountPath": hostProcMountPath, "readOnly": true},
 			{"name": internalTLSVolumeName, "mountPath": internalTLSMountPath, "readOnly": true},
 		},
 		"securityContext": containerSecurityContext(1000),
@@ -637,13 +632,6 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 			{
 				"name":     "tmp",
 				"emptyDir": map[string]any{"sizeLimit": "256Mi"},
-			},
-			{
-				"name": hostProcVolumeName,
-				"hostPath": map[string]any{
-					"path": "/proc",
-					"type": "Directory",
-				},
 			},
 			{
 				"name": internalTLSVolumeName,

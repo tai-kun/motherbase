@@ -292,8 +292,6 @@ spec:
               value: http://localhost:8080
             - name: MOTHERBASE_WORKLOAD_URL
               value: http://mb.localhost:8080
-            - name: MOTHERBASE_HOST_PROC_ROOT
-              value: /host/proc
             - name: TMPDIR
               value: /tmp
             - name: MOTHERBASE_INTERNAL_TLS_LISTEN
@@ -366,9 +364,6 @@ spec:
               name: motherbase-data
             - mountPath: /tmp
               name: tmp
-            - mountPath: /host/proc
-              name: host-proc
-              readOnly: true
             - mountPath: /etc/motherbase/internal-tls
               name: internal-tls
               readOnly: true
@@ -388,10 +383,6 @@ spec:
         - emptyDir:
             sizeLimit: 256Mi
           name: tmp
-        - hostPath:
-            path: /proc
-            type: Directory
-          name: host-proc
         - name: internal-tls
           secret:
             items:
