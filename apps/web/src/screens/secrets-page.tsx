@@ -8,8 +8,8 @@ import { describeError } from "../_errors.js";
 import { createForm } from "../_form.js";
 import { formatTimestamp } from "../_format.js";
 import { queryDataOrNull, secretsQueryOptions } from "../_queries.js";
-import { DataTable, tableFeatures, createColumnHelper } from "../components/data-table.js";
-import type { ColumnDef } from "../components/data-table.js";
+import { DataTable, tableFeatures, createColumnHelper } from "../_table.js";
+import type { ColumnDef } from "../_table.js";
 import {
   Badge,
   Input,

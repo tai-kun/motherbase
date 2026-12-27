@@ -23,9 +23,9 @@ import {
   formatExecSummary,
   buildTablePreviewSql,
 } from "../_sqlite.js";
+import { DataTable, tableFeatures } from "../_table.js";
+import type { ColumnDef } from "../_table.js";
 import { CodeEditor } from "../components/code-editor.js";
-import { DataTable, tableFeatures } from "../components/data-table.js";
-import type { ColumnDef } from "../components/data-table.js";
 import {
   Badge,
   Modal,

@@ -9,8 +9,8 @@ import { hasErrorCode, describeError } from "../_errors.js";
 import { formatTimestamp } from "../_format.js";
 import { roleLabel } from "../_labels.js";
 import { queryDataOrNull, tokensQueryOptions } from "../_queries.js";
-import { DataTable, tableFeatures, createColumnHelper } from "../components/data-table.js";
-import type { ColumnDef } from "../components/data-table.js";
+import { DataTable, tableFeatures, createColumnHelper } from "../_table.js";
+import type { ColumnDef } from "../_table.js";
 import {
   Badge,
   Input,

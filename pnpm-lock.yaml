@@ -182,6 +182,15 @@ importers:
       '@spectrum-css/tokens':
         specifier: 'catalog:'
         version: 16.0.2
+      '@tanstack/db':
+        specifier: 1.0.0-rc.1.10
+        version: 1.0.0-rc.1.10(typescript@7.0.2)
+      '@tanstack/form-core':
+        specifier: 2.0.0-alpha.4
+        version: 2.0.0-alpha.4
+      '@tanstack/pacer':
+        specifier: 0.23.2
+        version: 0.23.2
       '@tanstack/solid-db':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.10(solid-js@2.0.5)(typescript@7.0.2)
@@ -212,6 +221,12 @@ importers:
       '@tanstack/solid-virtual':
         specifier: 'catalog:'
         version: 3.14.4(solid-js@2.0.5)
+      '@tanstack/table-core':
+        specifier: 9.3.8
+        version: 9.3.8
+      '@tanstack/virtual-core':
+        specifier: 3.22.2
+        version: 3.22.2
       '@ui-sdk/core':
         specifier: 'catalog:'
         version: 0.1.0-beta.26
