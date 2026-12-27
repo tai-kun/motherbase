@@ -109,6 +109,18 @@ function updateDocumentTitle(title: string): void {
   document.title = title;
 }
 
+function focusSidebar(): void {
+  const sidebar = document.getElementById("app-sidebar");
+  const firstFocusable = sidebar?.querySelector<HTMLElement>(
+    'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  );
+  (firstFocusable ?? sidebar)?.focus();
+}
+
+function focusMenuToggle(): void {
+  document.getElementById("app-sidebar-toggle")?.focus();
+}
+
 function OverviewRoute(props: { readonly clients: MotherbaseClients }): JSX.Element {
   const navigate = useNavigate();
 
@@ -139,10 +151,36 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
     setIsMobile(event.matches);
   };
 
+  const closeMobileNav = (): void => {
+    if (!navOpen()) {
+      return;
+    }
+    const sidebar = document.getElementById("app-sidebar");
+    const active = document.activeElement;
+    const focusTrapped =
+      isMobile() &&
+      sidebar !== null &&
+      active !== null &&
+      (active === sidebar || sidebar.contains(active));
+    if (focusTrapped) {
+      focusMenuToggle();
+    }
+    setNavOpen(false);
+  };
+
   createEffect(
     () => titleForPath(pathname()),
     (title) => {
       updateDocumentTitle(title);
+    },
+  );
+
+  createEffect(
+    () => navOpen(),
+    (open) => {
+      if (open) {
+        focusSidebar();
+      }
     },
   );
 
@@ -156,7 +194,7 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
   createHotkey(
     "Escape",
     () => {
-      setNavOpen(false);
+      closeMobileNav();
     },
     {
       target: window,
@@ -230,9 +268,16 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
       <header class={styles["topbar"]}>
         <div class={styles["topbarLeft"]}>
           <Button
+            id="app-sidebar-toggle"
             class={styles["menuButton"]}
             variant="plain"
-            onClick={() => setNavOpen((previous) => !previous)}
+            onClick={() => {
+              if (navOpen()) {
+                closeMobileNav();
+              } else {
+                setNavOpen(true);
+              }
+            }}
             aria-label={navOpen() ? "ナビゲーションを閉じる" : "ナビゲーションを開く"}
             aria-controls="app-sidebar"
             aria-expanded={navOpen() ? "true" : "false"}
@@ -315,7 +360,10 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
           <Button
             class={styles["navBackdrop"]}
             variant="plain"
-            onClick={() => setNavOpen(false)}
+            onClick={() => {
+              focusMenuToggle();
+              setNavOpen(false);
+            }}
             aria-label="ナビゲーションを閉じる"
           />
         </Show>
@@ -323,6 +371,7 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
           id="app-sidebar"
           class={[styles["sidebar"], navOpen() ? styles["sidebarOpen"] : undefined]}
           inert={sidebarHidden() ? true : undefined}
+          tabindex="-1"
           aria-label="メインナビゲーション"
           aria-hidden={sidebarHidden() ? "true" : undefined}
         >
@@ -335,7 +384,7 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
                       to={routePath(item.id)}
                       class={styles["navLink"]}
                       activeProps={{ class: styles["navLinkActive"] }}
-                      onClick={() => setNavOpen(false)}
+                      onClick={() => closeMobileNav()}
                     >
                       <span class={styles["navIcon"]} aria-hidden="true">
                         {item.icon}
