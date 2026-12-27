@@ -25,7 +25,7 @@ PocketBase が **ワンバイナリ** でバックエンドを完結させるよ
 
 ## 現在の制限（既知）
 
-MotherBase は M1 の実装を完了しましたが、Stage 7 の実クラスタ検証が未完了でありリリース品質ではありません。次の制約があります。
+MotherBase は M1 の実装と実 k3d E2E 検証（Stage 7 前段）を完了しました。実 ACME 発行（Let's Encrypt・公開 DNS）は外部要因のため N/A（未検証）です。次の制約があります。
 
 - M1 の新規設定検証は、`pitr: true`、既定以外の `extensions`、`crdts` / `topics`、HTTP 以外のトリガー、`*.` Egress、`wasm-isolate` の Binding、`gpu: true`、`oci-pod`、isolate の `deny` 以外の Egress / `replicas != 1` / `wasm-isolate` の CPU、永続ボリューム併用時の `replicas > 1`、DNS-1123 ラベル違反のワークロード名、予約ボリューム名・予約シークレット名・`X` と `X_PREVIOUS` の併用などを拒否します（`wasm-isolate` の Binding・`gpu: true`・`oci-pod` は D-1/D-2/D-3 承認済みの M1 スコープ外）。詳細は `docs/architecture.md` を参照してください。
 - ホスト監視（M1-03）は既知制約があります: PodSecurity `restricted` を維持するため、control コンテナにホスト `/proc` を hostPath マウントしません。そのため監視はコンテナの `/proc` を読むことになり、PID 系の値にはコンテナスコープとの差があります（`loadavg` / `uptime` / `meminfo` はホスト値を示します）。collector の `MOTHERBASE_HOST_PROC_ROOT` による proc root 指定機能は将来の高度な配備向けに維持しますが、インストールマニフェストからは配線しません（依頼主承認済み: PodSecurity restricted 優先・案 A）。
@@ -34,11 +34,11 @@ MotherBase は M1 の実装を完了しましたが、Stage 7 の実クラスタ
 - Go サーバーは Linux 専用です。macOS や Windows ではビルドできません。
 - Web UI は `docs/tech_stack.md` の指定スタック（D-5 承認済みの制約を含む）に適合しています: SolidJS v2、CSS Modules、`@ui-sdk/core` + `@ui-sdk/solid`（0.1.0-beta.26）、`@spectrum-css/tokens` による Adobe Spectrum 2 トークン、TanStack Solid 群（alpha/rc 含む）、uPlot（`@dschz/solid-uplot`）、CodeMirror 6。Adobe Spectrum 2 には公式 Solid コンポーネントが存在しないため、トークン CSS と `@ui-sdk/solid` コンポーネントで構築しています（D-5 承認済み）。TanStack の `solid-table` / `solid-form` / `solid-pacer` / `solid-db` は Solid 2 非互換（issue #2342）のため、core パッケージ＋薄いアダプタで利用しています。`@dschz/solid-flow` + `elkjs` は M2 予定・未導入です。
 - `mise run dev` は Web UI の Vite 開発サーバーのみを起動します。バックエンドを同時に起動する統合開発タスクはありません。
-- TLS: `gateway.tls.mode` と ACME 設定（`gateway.tls.email` / `domains` / `storage_dir`）は制御プレーン起動時に固定され、変更は push 時に拒否されます（再起動・再配備が必要）。`custom` モード内での証明書・鍵ファイルのパス変更と内容の更新だけがライブ反映・再読込されます。ACME の 443 公開・HTTP-01 チャレンジ経路・永続ストレージは `mb init` が生成するマニフェストで配線されます（実 ACME 発行の実環境検証は Stage 7 予定。詳細は「ACME (TLS) 配備」を参照）。
+- TLS: `gateway.tls.mode` と ACME 設定（`gateway.tls.email` / `domains` / `storage_dir`）は制御プレーン起動時に固定され、変更は push 時に拒否されます（再起動・再配備が必要）。`custom` モード内での証明書・鍵ファイルのパス変更と内容の更新だけがライブ反映・再読込されます。ACME の 443 公開・HTTP-01 チャレンジ経路・永続ストレージは `mb init` が生成するマニフェストで配線されます（実 k3d で内部 TLS（Service 443 → pod 8443）のハンドシェーク・443 公開・HTTP-01 経路・seed 配線を確認済み。実 ACME 発行（Let's Encrypt・公開 DNS）は外部要因のため N/A・未検証。詳細は「ACME (TLS) 配備」を参照）。
 - 管理プレーンとワークロードは Host で分離されます。管理 API・認証エンドポイント・管理 UI・トークン管理は管理 Host でのみ提供され、ワークロード HTTP・S3 HTTP（`/s3/`）・内部 invoke は管理 Host 以外の Host でのみ提供されます（管理 Host ではこれらが 404、非管理 Host では管理ルートが 404 になります）。管理 Host は `gateway.admin_host`（明示設定時、ACME `domains` などの配信ドメインと重複不可）を優先し、未設定なら環境変数 `MOTHERBASE_PUBLIC_URL` のホスト部分、それも未設定なら `localhost` です。セッション・OIDC flow Cookie に `Domain` 属性は付けず、CSRF の Origin 検証はリクエスト Host ではなく管理 Host と比較します。
 - S3 署名 URL（`CreateSignedURL`）はワークロードプレーンの公開 origin（control の環境変数 `MOTHERBASE_WORKLOAD_URL`）で発行されます。インストーラーが生成するマニフェストは `mb init` が出力するワークロード URL を設定します（例: k3d は `mb.localhost:<port>`）。`MOTHERBASE_WORKLOAD_URL` が未設定の場合、ループバックのローカル開発では `MOTHERBASE_PUBLIC_URL` から導出します（`localhost` は `mb.localhost` に置き換え）。非ループバックの公開 URL では設定が必須で、管理 origin へのフォールバックは行いません。`MOTHERBASE_WORKLOAD_URL` は管理 Host とは異なるホストである必要があります。
 - k3s: `mb init --runtime k3s` は既存クラスタへのマニフェスト適用のみで、自動インストール（`--install-k3s`）は無効化されています。`MOTHERBASE_PUBLIC_URL` は既定で `http://localhost` のままなので、リモート公開時は Deployment の環境変数 `MOTHERBASE_PUBLIC_URL` と `MOTHERBASE_WORKLOAD_URL` を実環境の URL に上書きしてください（k3d は自動ポート選択に対応）。443 の公開・ACME チャレンジ経路はマニフェストに含まれます。
-- `mise run e2e:k3d` は一時 k3d クラスタ上で、インストール、healthz/readyz、Web UI、Pod 分離・NetworkPolicy、CLI 認証、JS isolate（`workerd`）と JS Pod のデプロイ・Gateway 応答、シークレット/SQLite/KV リース/S3/ログ、世代 2 push と世代 1 ロールバックまでを検証します。実 k3s・TLS/ACME・マルチノードは対象外です。
+- `mise run e2e:k3d` は一時 k3d クラスタ上で、インストール、healthz/readyz、Web UI、Pod 分離・NetworkPolicy、REQ-07 cross-namespace CNI 拒否（未署名 admin 401・正当な gateway 公開ルート 200・workload 間拒否）、内部 TLS（Service 443 → pod 8443）ハンドシェーク、ホスト監視メトリクス（コンテナ `/proc` 既知制約）、CLI 認証、JS isolate（`workerd`）と JS Pod のデプロイ・Gateway 応答、シークレット/SQLite/KV リース/S3/ログ、世代 2 push と世代 1 ロールバックまでを検証します。実 k3s・ACME 実発行・マルチノードは対象外です。
 - `mise run e2e:render` は実 control / isolate-runner / workerd / 偽 OIDC サーバーを使い、`tests/browser/` の Playwright Test で全 Web UI 画面の描画・レイアウト・計算済みスタイル・操作・エラー表示を検証します。スクリーンショットのベースライン比較は Chromium プロジェクトのみで行い、Firefox / WebKit は DOM・レイアウト・計算済みスタイルを検証します。
 - S3 互換ストレージの既定クォータは合計 2 GiB・バケットあたり 2 GiB です。KV は名前空間あたり既定 64 MiB・10,000 エントリ上限で、インメモリのため control 再起動で内容は消失します（リースの fencing token は永続化されます）。成果物と暗号化シークレットは control のデータ PVC に永続化され、再起動後も保持されます（バックアップ/リストアは未実装です）。
 
@@ -100,7 +100,7 @@ mise run test
 - 個別実行は `mise run test:check`、`mise run test:ts`、`mise run test:go`、`mise run test:coverage` に加え、実ブラウザー検証の `mise run e2e:render`（初回は `mise run e2e:install`）と k3d E2E の `mise run e2e:k3d` を使います。`test:coverage` 単体は TypeScript のみが対象です（Go のカバレッジは `test:go` で検証します）。
 - `mise run build:image` は Docker イメージ `motherbase:dev` をビルドします。`mise run audit` は依存関係の脆弱性を監査します。
 - `mise run proto:generate` は一時ディレクトリーへ生成して検証・後処理してから `gen/go` と `packages/api/src/gen` を置き換えます。途中で失敗しても既存の生成物は破壊されません。`mise run proto:check` は生成結果との一致を検証します。
-- `mise run spec:check` は要件定義と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です（ホスト設定は変更しません）。現時点では Stage 7 の実クラスタ検証待ち要件（M1-07 / M1-14 / M1-20）があるため `--release` は想定どおり不合格となり、残っている正直なブロッカーを列挙します（M1-03 は PodSecurity restricted を優先して既知制約として承認済みのためブロッカーから外れています）。
+- `mise run spec:check` は要件定義と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です（ホスト設定は変更しません）。現時点では `--release` は合格（ブロッカー 0 件）です（M1-03 は PodSecurity restricted を優先して既知制約として承認済みの partial・release_blocking=false、実 ACME 発行は外部要因のため N/A・未検証）。
 
 `internal/runtime/isolate` の workerd 実行を伴うテストは、ルートの devDependency として固定された `workerd`（`node_modules/workerd/bin/workerd`）を使います。`mise run test:go` は `MOTHERBASE_WORKERD_BIN` と `MOTHERBASE_REQUIRE_WORKERD=1` を設定するため、バイナリーが欠落している場合はテストをスキップせず失敗します。mise タスク外で実行する場合は、同じ環境変数を設定するか、`workerd` を `PATH` に置いてください。
 
@@ -185,7 +185,7 @@ MOTHERBASE_E2E_PORT=18080 mise run e2e:k3d
 
 `mise run e2e:k3d` は `build` と `build:image` の完了後に、一意な名前（`motherbase-e2e-<PID>-<suffix>`）の一時 k3d クラスタを `127.0.0.1` 上に作成してインストールし、成功・失敗・シグナル受信のいずれでもそのクラスタだけを削除します。`MOTHERBASE_E2E_PORT` を未設定にすると空きループバックポートを自動選択し、設定した場合は事前に利用可否を確認します。
 
-検証範囲は、`mb init` による導入、`/healthz`・`/readyz`、Web UI、control / isolate-runner / ワークロードの Pod 分離と NetworkPolicy、isolate-runner への直接アクセス拒否、Bootstrap token からの管理者・API トークン作成、`mb push` による JS isolate（`workerd`）と JS Pod のデプロイと Gateway 経由応答、シークレット・SQLite（FTS5 / `sqlite-vec`）・KV リース・S3・ログ、世代 2 の push と世代 1 へのロールバックまでです。終了時は一時クラスタ・スクラッチディレクトリ・一時 kubeconfig を片付け、既存 k3d クラスタと既定 kubeconfig が変更されていないことを確認します。実行には Docker、k3d / kubectl、十分な inotify インスタンス数が必要です。E2E は `/proc/sys/fs/inotify/max_user_instances` が 1024 以上か読み取り専用で確認し、不足時はホスト設定を変更せず一時的な対処方法を表示します。実 k3s や TLS/ACME の検証は含みません。
+検証範囲は、`mb init` による導入、`/healthz`・`/readyz`、Web UI、control / isolate-runner / ワークロードの Pod 分離と NetworkPolicy、REQ-07 cross-namespace CNI 拒否（isolate-runner:8082・control Service 443 への直通拒否、未署名 admin 401、正当な gateway 公開ルート 200、workload 間拒否）、内部 TLS（Service 443 → control pod 8443）ハンドシェーク、ホスト監視メトリクス（コンテナ `/proc` の既知制約下での整合）、Bootstrap token からの管理者・API トークン作成、`mb push` による JS isolate（`workerd`）と JS Pod のデプロイと Gateway 経由応答、シークレット・SQLite（FTS5 / `sqlite-vec`）・KV リース・S3・ログ、世代 2 の push と世代 1 へのロールバックまでです。終了時は一時クラスタ・スクラッチディレクトリ・一時 kubeconfig を片付け、既存 k3d クラスタと既定 kubeconfig が変更されていないことを確認します。実行には Docker、k3d / kubectl、十分な inotify インスタンス数が必要です。E2E は `/proc/sys/fs/inotify/max_user_instances` が 1024 以上か読み取り専用で確認し、不足時はホスト設定を変更せず一時的な対処方法を表示します。実 k3s や ACME 実発行の検証は含みません（M1-14 の CPU 上限強制は e2e:k3d 範囲外で N/A、実 workerd テストで検証）。
 
 ### 実ブラウザー E2E レンダリング検証（e2e:render）
 

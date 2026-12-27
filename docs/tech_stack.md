@@ -13,7 +13,7 @@
 | **永続 CRDT エンジン** | **`github.com/reearth/ygo`**（M2 予定・未導入） | M2 で Pure Go の Yjs 実装を採用予定。V1/V2 ワイヤー互換、WebSocket/HTTP 同期、認可フック、SQLite 永続化・コンパクションを計画 |
 | **k3s / k8s 制御** | **`k8s.io/client-go`** | Deployment / Job / CronJob / PVC / NetworkPolicy の調停。M1 は list/get ポーリング（D-6 承認済み）、`SharedIndexInformer` によるリアルタイム監視は M2 以降予定 |
 | **HTTP / Gateway** | 標準 `net/http`（`http.NewServeMux`） | `httputil.ReverseProxy` や認証・キャッシュ・レートリミット等のミドルウェアを `net/http` と独自 gateway ミドルウェアで構成。`chi` は D-6 承認により不採用 |
-| **自動 TLS（ACME）** | **`caddyserver/certmagic`** | Let's Encrypt 等の自動証明書発行・更新を Go ライブラリとして組み込み。M1 は mb init の 443/HTTP-01 配線まで実装済みで、実発行の実環境検証は Stage 7 予定 |
+| **自動 TLS（ACME）** | **`caddyserver/certmagic`** | Let's Encrypt 等の自動証明書発行・更新を Go ライブラリとして組み込み。M1 は mb init の 443/HTTP-01 配線を実装し、実 k3d E2E で内部 TLS（Service 443 → pod 8443）ハンドシェーク・443 公開・HTTP-01 経路・seed 配線を確認済み。実 ACME 発行（Let's Encrypt・公開 DNS）は外部要因のため N/A（未検証） |
 | **WebSocket** | **`coder/websocket`**（M2 予定・未導入） | M2 でリアルタイムログ・CRDT・Pub/Sub に活用予定。M1 のライブログは Connect サーバーストリームを使用 |
 | **API / CLI 通信** | **`ConnectRPC`** (`connect-go`) | Protobuf 定義 1 つで HTTP/1.1・HTTP/2・JSON・Protobuf を統一し、TypeScript（Web UI）と Go（CLI/内部）の型を完全共有 |
 | **イベント / PubSub / DLQ** | **`ThreeDotsLabs/watermill`**（M2 予定・未導入） | M2 でイベントキュー・トピック型ファンアウト・リトライ・DLQ・ミドルウェアを実装予定。M1 は非対応トリガーを検証拒否 |

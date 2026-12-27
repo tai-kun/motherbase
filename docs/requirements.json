@@ -125,7 +125,7 @@
       "evidence": ["mise run test"],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "実装完了・Stage 7 で実クラスタ検証予定: Bootstrap token は初期管理者作成専用。API トークンはハッシュ保存され、平文は作成時に一度だけ表示。ワークロード bootstrap token は構成リビジョン記録から 24h で失効し、期限後は capability 取得・更新を 401 で拒否する（fail-closed）。内部 TLS（control 8443）と CA 配布の実クラスタ検証は Stage 7 で実施する。"
+      "notes": "実装完了・実クラスタ検証完了: Bootstrap token は初期管理者作成専用。API トークンはハッシュ保存され、平文は作成時に一度だけ表示。ワークロード bootstrap token は構成リビジョン記録から 24h で失効し、期限後は capability 取得・更新を 401 で拒否する（fail-closed）。内部 TLS（control 8443）と CA 配布は実 k3d E2E（run9）でハンドシェーク・接続を確認済み（実 ACME 発行は外部要因 N/A）。"
     },
     {
       "id": "M1-06",
@@ -152,8 +152,8 @@
     {
       "id": "M1-07",
       "title": "TLS / 自動 ACME 証明書",
-      "status": "partial",
-      "summary": "gateway.tls の off/custom/acme を検証し、certmagic による ACME TLSConfig、custom 証明書リロード、mb init の 443/HTTP-01 チャレンジ経路・永続ストレージ配線を実装。",
+      "status": "implemented",
+      "summary": "gateway.tls の off/custom/acme を検証し、certmagic による ACME TLSConfig、custom 証明書リロード、mb init の 443/HTTP-01 チャレンジ経路・永続ストレージ配線を実装。実 k3d E2E で内部 TLS（Service 443 → control pod 8443）の TLS ハンドシェークを確認。",
       "files": [
         "internal/gateway/tls.go",
         "internal/gateway/tls_listener.go",
@@ -168,12 +168,20 @@
         "internal/gateway/hardening_test.go",
         "internal/control/gateway_test.go",
         "internal/control/gateway_tls_seed_test.go",
-        "internal/install/acme_wiring_test.go"
+        "internal/install/acme_wiring_test.go",
+        "internal/install/internal_tls_manifest_test.go",
+        "internal/install/internal_tls_bundle_test.go",
+        "scripts/e2e-k3d.mjs",
+        "scripts/tests/e2e-k3d.test.mjs"
       ],
-      "evidence": ["mise run test"],
+      "evidence": [
+        "mise run test",
+        "mise run e2e:k3d",
+        "e2e:k3d run9 log: /tmp/opencode/stage7/e2e-k3d-run9.log (internal TLS serving observed: isolate-runner->control svc:443->8443 tls connected)"
+      ],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "実装完了・Stage 7 で実クラスタ検証予定: mb init は --tls-mode / --acme-email / --acme-domain / --acme-storage-dir を受け付け、gateway.tls seed、443 公開、HTTP-01 チャレンジ経路、/var/lib/motherbase 配下の永続ストレージをマニフェストへ配線する。TLS モード切替と ACME の email/domains/storage_dir 変更は push で拒否され再起動が必要。実 ACME 発行の実環境検証は Stage 7 で実施する。"
+      "notes": "実装完了・実クラスタ検証完了: 実 k3d E2E（e2e-k3d run9）で内部 TLS（Service 443 → control pod 8443）の TLS ハンドシェーク成功、443 公開、HTTP-01 チャレンジ経路、gateway.tls seed 配線を確認。TLS モード切替と ACME の email/domains/storage_dir 変更は push で拒否され再起動が必要（仕様）。実 ACME 発行（Let's Encrypt・公開 DNS）は外部要因のため N/A（未検証）。"
     },
     {
       "id": "M1-08",
@@ -313,8 +321,8 @@
     {
       "id": "M1-14",
       "title": "暴走防止ガード / リソース制限",
-      "status": "partial",
-      "summary": "isolate の同時実行セマフォ・設定可能なタイムアウト（timeout_ms）・js-isolate の CPU 予算・RSS/メモリ上限・レスポンス上限と、pod-wrapper の RSS 監視・Kubernetes resources limit を実装。",
+      "status": "implemented",
+      "summary": "isolate の同時実行セマフォ・設定可能なタイムアウト（timeout_ms）・js-isolate の CPU 予算・RSS/メモリ上限・レスポンス上限と、pod-wrapper の RSS 監視・Kubernetes resources limit を実装。実 workerd の CPU 予算テストと実 k3d E2E の配備を確認。",
       "files": [
         "internal/runtime/isolate/server.go",
         "internal/runtime/isolate/workerd.go",
@@ -332,12 +340,17 @@
         "internal/runtime/isolate/wasm_test.go",
         "internal/runtime/pod/run_test.go",
         "internal/runtime/k8s/render_test.go",
-        "internal/app/pod_test.go"
+        "internal/app/pod_test.go",
+        "scripts/e2e-k3d.mjs"
       ],
-      "evidence": ["mise run test"],
+      "evidence": [
+        "mise run test:go (MOTHERBASE_REQUIRE_WORKERD=1)",
+        "mise run e2e:k3d",
+        "e2e:k3d run9 log: /tmp/opencode/stage7/e2e-k3d-run9.log (js-isolate/js-pod deployed; M1-14 CPU-limit enforcement recorded N/A in e2e:k3d)"
+      ],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "実装完了・Stage 7 で実クラスタ検証予定: js-isolate は resources.cpu（ms/request 予算、既定 30000ms）と timeout_ms（1〜300000ms、既定 30000ms）を受理し、isolate-runner が workerd の CPU 使用量を監視して上限超過時にリクエストを決定論的に失敗させる。wasm-isolate は CPU metering を持たないため resources.cpu を検証エラーで拒否する。egress / replicas != 1 は isolate の M1 制約、cgroup memory.current 等のカーネル上限連携は未実装。pod-wrapper は resources.memory から算出した MOTHERBASE_MEMORY_LIMIT_BYTES で監視する。実クラスタ検証は Stage 7 で実施する。"
+      "notes": "実装完了・検証完了: 実 workerd テスト（internal/runtime/isolate/runaway_guard_test.go）で busy loop が cpu_ms=300 の上限超過により wall timeout より早く決定論的失敗し、正常リクエストは継続することを確認。configspec テストで js-isolate の resources.cpu と timeout_ms（1〜300000ms、既定 30000ms）受理・wasm-isolate の CPU 拒否を確認。実 k3d E2E で js-isolate/js-pod の配備と応答を確認（CPU 上限強制そのものは e2e:k3d 範囲外 N/A、run9 ログ記録）、pod resources 配線は render/pod テストで検証。M1 制約: isolate は egress: deny 必須・replicas: 1 固定、cgroup memory.current 等のカーネル上限連携は未実装。pod-wrapper は resources.memory から算出した MOTHERBASE_MEMORY_LIMIT_BYTES で監視する。"
     },
     {
       "id": "M1-15",
@@ -458,8 +471,8 @@
     {
       "id": "M1-20",
       "title": "Zero-Trust メッシュ（NetworkPolicy + 短命 Capability Token + Casbin ACL）",
-      "status": "partial",
-      "summary": "control/isolate-runner/ワークロードの NetworkPolicy、HMAC Capability Token、Casbin ACL/invoke 認可、Binding データ認可を実装。",
+      "status": "implemented",
+      "summary": "control/isolate-runner/ワークロードの NetworkPolicy、HMAC Capability Token、Casbin ACL/invoke 認可、Binding データ認可を実装し、実 k3d E2E で cross-namespace CNI 拒否・未署名 admin 401・workload 間拒否を実測。",
       "files": [
         "internal/install/manifest.go",
         "internal/runtime/k8s/render.go",
@@ -480,12 +493,17 @@
         "internal/gateway/invoke_test.go",
         "internal/control/gateway_test.go",
         "internal/control/integrity_test.go",
+        "scripts/e2e-k3d.mjs",
         "scripts/tests/e2e-k3d.test.mjs"
       ],
-      "evidence": ["mise run test", "mise run e2e:k3d"],
+      "evidence": [
+        "mise run test",
+        "mise run e2e:k3d",
+        "e2e:k3d run9 log: /tmp/opencode/stage7/e2e-k3d-run9.log (REQ-07 cross-namespace mesh denial observed, unsigned admin 401, gateway public route 200, workload-to-workload denial observed)"
+      ],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "部分実装・Stage 7 で実 k3d 検証予定: 内部 TLS 8443・CA 配布、ワークロード bootstrap token の 24h 寿命（fail-closed）、NetworkPolicy、HMAC Capability Token、Casbin ACL/invoke 認可は実装済み。scripts/e2e-k3d.mjs は実 install、auth/token、js-isolate(workerd)+js-pod の配備と gateway 応答、共有 PVC マウント不在、必須 NetworkPolicy、isolate-runner への未署名直接アクセス拒否（401/blocked）、secret/SQLite FTS5/KV lease/S3/logs、generation2 push+rollback、cleanup と kubeconfig 不変を確認した。strict な CNI クロスネームスペース拒否の検証はスクリプト範囲外のため、Stage 7 で実クラスタ検証し、現時点では status partial / release_blocking true を維持する。"
+      "notes": "実装完了・REQ-07 実測合格（Stage 7 実 k3d 検証完了）: 内部 TLS 8443・CA 配布、ワークロード bootstrap token の 24h 寿命（fail-closed）、NetworkPolicy、HMAC Capability Token、Casbin ACL/invoke 認可を実装。e2e-k3d run9 で cross-namespace probe からの isolate-runner:8082 GET/POST と control Service 443 が blocked（ECONNREFUSED）、未署名 admin API 401、正当な gateway 公開ルート 200、workload-to-workload 拒否を実測確認。scripts/e2e-k3d.mjs は実 install、auth/token、js-isolate(workerd)+js-pod 配備と gateway 応答、共有 PVC マウント不在、必須 NetworkPolicy、isolate-runner への未署名直接アクセス拒否、secret/SQLite FTS5/KV lease/S3/logs、generation2 push+rollback、cleanup と kubeconfig 不変も確認済み。"
     },
     {
       "id": "M1-21",

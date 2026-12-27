@@ -40,11 +40,11 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 
 ### ネットワーク・エッジ・セキュリティ
 
-- **Zero-Trust Mesh**: ワークロード向け NetworkPolicy、短命 Capability Token（HMAC 署名）、Casbin ベースの Binding / サービス呼び出し ACL を実装しています。内部 TLS（control 8443）と CA 配布、ワークロード bootstrap token の 24h 寿命も実装済みで、strict な CNI クロスネームスペース拒否の実クラスタ検証は Stage 7 予定です。
+- **Zero-Trust Mesh**: ワークロード向け NetworkPolicy、短命 Capability Token（HMAC 署名）、Casbin ベースの Binding / サービス呼び出し ACL を実装しています。内部 TLS（control 8443）と CA 配布、ワークロード bootstrap token の 24h 寿命も実装済みで、実 k3d E2E で cross-namespace CNI 拒否（isolate-runner 直通・control 443 拒否、未署名 admin 401、正当な gateway 公開ルート 200、workload 間拒否）を実測確認済みです。
 - **公開範囲**: `public` は無認証、`protected` は認証済み human principal、`internal` はクラスタ内部向けです。
 - **Egress 制御**: Pod は `deny` / `allow` / ドメイン・CIDR の allowlist を設定できます。M1 の isolate は `deny` のみ許可し、`*.` ワイルドカード allowlist は拒否します。
 - **Gateway セキュリティ**: CORS、セキュリティヘッダ、レートリミットを設定に従って適用します。既定値は CORS origins `*`、許可メソッド `GET/POST/PUT/PATCH/DELETE/OPTIONS`、許可ヘッダー `Content-Type/Authorization/Connect-Protocol-Version/Connect-Timeout-Ms/Connect-Content-Encoding`、max age 600、HSTS 有効、レートリミット有効（20 req/s、burst 40）です。
-- **TLS**: `gateway.tls` の `off` / `custom` / `acme` を検証し、ゲートウェイで処理します。ゲートウェイの待受方式と ACME 実行設定（`email` / `domains` / `storage_dir`）は起動時に固定されるため、`gateway.tls.mode` やこれらの ACME フィールドを変更する設定は再起動・再配備が必要として push / `mb diff` で拒否します（同じ `custom` モード内での証明書・鍵ファイルのパス変更と内容の更新はライブ反映・再読込されます）。ACME の 443 公開・HTTP-01 チャレンジ経路・永続ストレージ配線は `mb init` が生成します。実 ACME 発行の実環境検証は Stage 7 予定です。
+- **TLS**: `gateway.tls` の `off` / `custom` / `acme` を検証し、ゲートウェイで処理します。ゲートウェイの待受方式と ACME 実行設定（`email` / `domains` / `storage_dir`）は起動時に固定されるため、`gateway.tls.mode` やこれらの ACME フィールドを変更する設定は再起動・再配備が必要として push / `mb diff` で拒否します（同じ `custom` モード内での証明書・鍵ファイルのパス変更と内容の更新はライブ反映・再読込されます）。ACME の 443 公開・HTTP-01 チャレンジ経路・永続ストレージ配線は `mb init` が生成します。実 k3d E2E で内部 TLS（Service 443 → control pod 8443）の TLS ハンドシェーク・443 公開・HTTP-01 経路・seed 配線を確認済みです。実 ACME 発行（Let's Encrypt・公開 DNS）は外部要因のため N/A（未検証）です。
 - **シークレット管理**: AES-256-GCM で暗号化して保存し、最新 2 世代（`NAME` と `NAME_PREVIOUS`）を注入します。isolate はリクエストごとに最新値を取得し、Pod は再起動時に反映します。
 - **未実装（M2 / M3 予定）**: 静的サイト / SPA ホスティング、HTTP エッジキャッシュ、TCP / UDP プロキシ、期限付き共有リンク、チーム RBAC。
 
@@ -75,7 +75,7 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 - **Web UI**: 概要（ホスト監視・ワークロード要約）、設定、ワークロード（状態・アップロード・ロールバック）、SQLite、シークレット、ログ、KV、S3、API トークン、パスキー登録を提供します。UI は SolidJS v2、`@ui-sdk/solid`、Spectrum 2 トークン CSS、TanStack Solid 群（一部 core + 薄いアダプタ）、uPlot、CodeMirror 6 で構成します（`@dschz/solid-flow` + `elkjs` は M2 予定・未導入）。
 - **ログ**: 構造化ログの履歴検索と、Connect サーバーストリーム（`WatchLogs`）によるライブ配信を提供します（WebSocket は未採用）。
 - **ホスト監視**: コンテナの `/proc` とデータディレクトリのファイルシステム情報を収集して表示します。PodSecurity `restricted` を維持するためホスト `/proc` の hostPath マウントは行わず（インストールマニフェストからの配線なし）、PID 系の値にはコンテナスコープとの差があります（`loadavg` / `uptime` / `meminfo` はホスト値）。collector の `MOTHERBASE_HOST_PROC_ROOT` による proc root 指定は将来の高度な配備向けに維持しますが、インストールマニフェストからは配線しません（依頼主承認済み: PodSecurity restricted 優先・案 A）。
-- **検証・リリースゲート**: `mise run spec:check` が要件と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です。現時点では Stage 7 の実クラスタ検証待ち要件（M1-07 / M1-14 / M1-20）があるため `--release` は想定どおり不合格となり、残ブロッカーを列挙します（M1-03 は PodSecurity restricted を優先した既知制約が承認済みのため対象外）。
+- **検証・リリースゲート**: `mise run spec:check` が要件と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です。`--release` はブロッカー 0 件・合格です（M1-03 は PodSecurity restricted を優先した既知制約が承認済みの partial・release_blocking=false、実 ACME 発行は外部要因のため N/A・未検証）。
 - **未実装（M2 / M3 予定）**: `mb dev`、`mb types`、`mb db pull` / `mb s3 sync`、DLQ ローカル再現、環境分離（Namespace）、軽量分散トレーシング、構成トポロジー図、テストコンソール / OpenAPI ビューア、バックアップ / リストア、標準形式エクスポート、`mb upgrade`、アプリテンプレート、監査ログ、自動ハウスキーピング / 異常通知 / 一時停止モード。
 
 ## 2. M1 の設定契約と互換動作
