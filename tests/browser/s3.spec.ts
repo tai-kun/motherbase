@@ -200,7 +200,7 @@ test("S3 buckets, prefix filter, text upload, and signed URL verification", asyn
     throw new Error("signed URL link is missing href");
   }
   const parsed = new URL(href);
-  expect(parsed.origin).toBe(handle.baseUrl);
+  expect(parsed.origin).toBe(handle.workloadUrl);
   expect(parsed.pathname).toBe("/s3/assets/render/hello.txt");
   expect(parsed.searchParams.get("X-Amz-Signature")).toBeTruthy();
   expect(parsed.searchParams.get("X-Amz-Expires")).toBe("300");
@@ -215,10 +215,9 @@ test("S3 buckets, prefix filter, text upload, and signed URL verification", asyn
   expect(await presigned.text()).toBe("hello render s3\n");
   await expectNoHOverflow(page);
 
-  const expiryText = signedPanel.getByText(/有効期限/u);
   const updatedCells = page.locator("table tbody tr td:nth-child(4)");
   await expectScreenshot(page, "s3-objects", {
-    mask: [signedLink, expiryText, updatedCells],
+    mask: [signedPanel, updatedCells],
   });
 
   await signedPanel

@@ -238,6 +238,8 @@ test("logs live tail start, trigger, pause, resume deduplication, stop, and rout
   // Arrange
   // Aborting the live stream on pause/stop/route change surfaces as a failed request.
   diagnostics.allow(/\[requestfailed\].*\/motherbase\.v1\.LogService\/WatchLogs:/u);
+  // WebKit reports the virtualizer's measure-driven relayout as a benign loop notification.
+  diagnostics.allow(/ResizeObserver loop completed with undelivered notifications/u);
   await seedFull(handle);
   await loginViaUi(page, handle);
   await gotoRoute(page, "logs");
