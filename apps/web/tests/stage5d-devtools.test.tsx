@@ -34,36 +34,42 @@ void describe("Stage 5d: 開発者ツールの dev ビルド限定組み込み�
     }
   });
 
-  test("本番ビルドの成果物に Devtools のコードが含まれない", () => {
-    // Arrange
-    const outDir = mkdtempSync(join(tmpdir(), "stage5d-bundle-"));
-    try {
-      const viteBin = resolve(webDir, "node_modules", ".bin", "vite");
-      expect(existsSync(viteBin), "vite CLI").toBe(true);
-      const result = spawnSync(viteBin, ["build", "--outDir", outDir, "--emptyOutDir"], {
-        cwd: webDir,
-        encoding: "utf8",
-      });
+  test(
+    "本番ビルドの成果物に Devtools のコードが含まれない",
+    // テスト内で vite build を実行する決定論的処理であり、machine 負荷（Go race テスト等の並行実行）下では
+    // 通常 2.7〜3.3 秒が規定の 5 秒を超えることがあるため、時間的余裕だけを与える（retry はしない）。
+    { timeout: 60_000 },
+    () => {
+      // Arrange
+      const outDir = mkdtempSync(join(tmpdir(), "stage5d-bundle-"));
+      try {
+        const viteBin = resolve(webDir, "node_modules", ".bin", "vite");
+        expect(existsSync(viteBin), "vite CLI").toBe(true);
+        const result = spawnSync(viteBin, ["build", "--outDir", outDir, "--emptyOutDir"], {
+          cwd: webDir,
+          encoding: "utf8",
+        });
 
-      // Act / Assert
-      expect(result.status, `ビルド失敗: ${result.stderr}`).toBe(0);
-      const assetsDir = join(outDir, "assets");
-      const files = [
-        join(outDir, "index.html"),
-        ...readdirSync(assetsDir).map((name) => join(assetsDir, name)),
-      ];
-      expect(files.length, "成果物の存在").toBeGreaterThan(1);
-      for (const file of files) {
-        const content = readFileSync(file, "utf8");
-        for (const marker of PROD_BUNDLE_MARKERS) {
-          expect(content.includes(marker), `${file} に Devtools の痕跡: ${marker}`).toBe(false);
+        // Act / Assert
+        expect(result.status, `ビルド失敗: ${result.stderr}`).toBe(0);
+        const assetsDir = join(outDir, "assets");
+        const files = [
+          join(outDir, "index.html"),
+          ...readdirSync(assetsDir).map((name) => join(assetsDir, name)),
+        ];
+        expect(files.length, "成果物の存在").toBeGreaterThan(1);
+        for (const file of files) {
+          const content = readFileSync(file, "utf8");
+          for (const marker of PROD_BUNDLE_MARKERS) {
+            expect(content.includes(marker), `${file} に Devtools の痕跡: ${marker}`).toBe(false);
+          }
         }
+      } finally {
+        rmSync(outDir, {
+          force: true,
+          recursive: true,
+        });
       }
-    } finally {
-      rmSync(outDir, {
-        force: true,
-        recursive: true,
-      });
-    }
-  });
+    },
+  );
 });
