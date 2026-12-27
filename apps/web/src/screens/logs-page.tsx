@@ -162,6 +162,7 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
   });
 
   let syncedToken = -1;
+  let syncedUpdatedAt = -1;
   let handledErrorAt = -1;
   const [pendingHistory, setPendingHistory] = createSignal<{
     readonly token: number;
@@ -214,7 +215,9 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
         finishHistory(result.token);
         return;
       }
-      if (syncedToken === result.token) {
+      // refetchOnMount の再取得は同一トークン (queryKey) のまま再解決されるため、
+      // dataUpdatedAt も含めて重複判定しないと再取得結果が握り潰される。
+      if (syncedToken === result.token && syncedUpdatedAt === result.dataUpdatedAt) {
         return;
       }
       untrack(() => {
@@ -222,13 +225,20 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
         if (payload.requestId !== result.token) {
           return;
         }
+        const resync = syncedToken === result.token;
         syncedToken = result.token;
+        syncedUpdatedAt = result.dataUpdatedAt;
         const received = payload.entries.map((entry) => ({ ...entry }));
         setAppliedWorkload(payload.filters.workload);
         setAppliedLevel(payload.filters.level);
         setAppliedQuery(payload.filters.query);
-        setEntries(received);
-        setLastSeenId(maxLogId(received, 0n));
+        if (resync) {
+          setEntries((previous) => mergeLogEntries(previous, received, LOG_BUFFER_LIMIT));
+          setLastSeenId((previous) => maxLogId(received, previous));
+        } else {
+          setEntries(received);
+          setLastSeenId(maxLogId(received, 0n));
+        }
         setHistoryLoading(false);
         setHistoryError(null);
         finishHistory(result.token);
