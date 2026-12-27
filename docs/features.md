@@ -74,8 +74,8 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 - **設定同期**: `motherbase.yaml` を `mb push` / `mb pull` / `mb diff` と Web UI で同期します。JSON Schema は `mb schema` と API から取得でき、M1 未対応フィールドは説明と `deprecated` で示します。
 - **Web UI**: 概要（ホスト監視・ワークロード要約）、設定、ワークロード（状態・アップロード・ロールバック）、SQLite、シークレット、ログ、KV、S3、API トークン、パスキー登録を提供します。UI は SolidJS v2、`@ui-sdk/solid`、Spectrum 2 トークン CSS、TanStack Solid 群（一部 core + 薄いアダプタ）、uPlot、CodeMirror 6 で構成します（`@dschz/solid-flow` + `elkjs` は M2 予定・未導入）。
 - **ログ**: 構造化ログの履歴検索と、Connect サーバーストリーム（`WatchLogs`）によるライブ配信を提供します（WebSocket は未採用）。
-- **ホスト監視**: ホスト `/proc`（`MOTHERBASE_HOST_PROC_ROOT` 優先、未設定時は `/proc` へフォールバック）とデータディレクトリのファイルシステム情報を収集して表示します。
-- **検証・リリースゲート**: `mise run spec:check` が要件と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です。現時点では Stage 7 の実クラスタ検証待ち要件（M1-03 / M1-07 / M1-14 / M1-20）があるため `--release` は想定どおり不合格となり、残ブロッカーを列挙します。
+- **ホスト監視**: コンテナの `/proc` とデータディレクトリのファイルシステム情報を収集して表示します。PodSecurity `restricted` を維持するためホスト `/proc` の hostPath マウントは行わず（インストールマニフェストからの配線なし）、PID 系の値にはコンテナスコープとの差があります（`loadavg` / `uptime` / `meminfo` はホスト値）。collector の `MOTHERBASE_HOST_PROC_ROOT` による proc root 指定は将来の高度な配備向けに維持しますが、インストールマニフェストからは配線しません（依頼主承認済み: PodSecurity restricted 優先・案 A）。
+- **検証・リリースゲート**: `mise run spec:check` が要件と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です。現時点では Stage 7 の実クラスタ検証待ち要件（M1-07 / M1-14 / M1-20）があるため `--release` は想定どおり不合格となり、残ブロッカーを列挙します（M1-03 は PodSecurity restricted を優先した既知制約が承認済みのため対象外）。
 - **未実装（M2 / M3 予定）**: `mb dev`、`mb types`、`mb db pull` / `mb s3 sync`、DLQ ローカル再現、環境分離（Namespace）、軽量分散トレーシング、構成トポロジー図、テストコンソール / OpenAPI ビューア、バックアップ / リストア、標準形式エクスポート、`mb upgrade`、アプリテンプレート、監査ログ、自動ハウスキーピング / 異常通知 / 一時停止モード。
 
 ## 2. M1 の設定契約と互換動作
