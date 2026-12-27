@@ -1244,6 +1244,7 @@ metadata:
   namespace: ${namespace}
 spec:
   restartPolicy: Never
+  terminationGracePeriodSeconds: 1
   containers:
     - name: probe
       image: ${IMAGE}
@@ -1293,15 +1294,30 @@ async function pollCrossNamespaceProbePodReady(kubeconfigPath) {
 function deleteCrossNamespace(kubeconfigPath) {
   runKubectl(
     [
+      "-n",
+      CROSS_NAMESPACE_NAME,
+      "delete",
+      "pod",
+      CROSS_NAMESPACE_PROBE_POD,
+      "--ignore-not-found",
+      "--force",
+      "--grace-period=0",
+      "--timeout=20s",
+    ],
+    kubeconfigPath,
+    { timeout: 30_000 },
+  );
+  runKubectl(
+    [
       "delete",
       "namespace",
       CROSS_NAMESPACE_NAME,
       "--ignore-not-found",
       "--wait=true",
-      "--timeout=30s",
+      "--timeout=60s",
     ],
     kubeconfigPath,
-    { timeout: 45_000 },
+    { timeout: 75_000 },
   );
 }
 
@@ -1375,9 +1391,9 @@ function verifyCrossNamespaceIsolation(kubeconfigPath, gatewayRoute, gatewayMark
         body: "{}",
         host: `motherbase-control.${NAMESPACE}.svc.cluster.local`,
         kind: "http",
-        name: "crossns->control:8080 unsigned admin API",
+        name: "crossns->control svc:80 unsigned admin API",
         path: "/motherbase.v1.ConfigService/GetConfig",
-        port: 8080,
+        port: 80,
         method: "POST",
         headers: {
           host: "localhost",
@@ -1400,9 +1416,9 @@ function verifyCrossNamespaceIsolation(kubeconfigPath, gatewayRoute, gatewayMark
       {
         host: `motherbase-control.${NAMESPACE}.svc.cluster.local`,
         kind: "http",
-        name: "crossns->control:8080 gateway public route",
+        name: "crossns->control svc:80 gateway public route",
         path: gatewayRoute,
-        port: 8080,
+        port: 80,
         method: "GET",
         headers: { host: "mb.localhost" },
       },
@@ -1442,24 +1458,21 @@ function verifyWorkloadToWorkloadDenied(kubeconfigPath) {
   console.log(`e2e: REQ-07 workload-to-workload denial observed: ${JSON.stringify(results)}`);
 }
 
-export function assertHostProcRootEnv(deployment) {
+export function assertNoHostProcEnv(deployment) {
   const containers = deployment?.spec?.template?.spec?.containers ?? [];
   for (const container of containers) {
     for (const env of container?.env ?? []) {
       if (env?.name === "MOTHERBASE_HOST_PROC_ROOT") {
-        if (env.value !== "/host/proc") {
-          throw new Error(
-            `control MOTHERBASE_HOST_PROC_ROOT is ${JSON.stringify(env.value)}, expected "/host/proc"`,
-          );
-        }
-        return true;
+        throw new Error(
+          `control deployment still wires ${env.name}=${JSON.stringify(env.value)}; approved Option A removed the host /proc wiring`,
+        );
       }
     }
   }
-  throw new Error("control deployment does not set MOTHERBASE_HOST_PROC_ROOT=/host/proc");
+  return true;
 }
 
-export function readHostProcFromControl(kubeconfigPath) {
+export function readProcFromControl(kubeconfigPath) {
   const stdout = runKubectl(
     [
       "-n",
@@ -1469,7 +1482,7 @@ export function readHostProcFromControl(kubeconfigPath) {
       "--",
       "/bin/sh",
       "-c",
-      "awk '{print $1}' /host/proc/loadavg; awk '{print $1}' /host/proc/uptime; awk '/^MemTotal:/ {print $2}' /host/proc/meminfo; grep -c '^processor' /host/proc/cpuinfo",
+      "awk '{print $1}' /proc/loadavg; awk '{print $1}' /proc/uptime; awk '/^MemTotal:/ {print $2}' /proc/meminfo; grep -c '^processor' /proc/cpuinfo",
     ],
     kubeconfigPath,
     { timeout: 30_000 },
@@ -1480,7 +1493,7 @@ export function readHostProcFromControl(kubeconfigPath) {
     .filter((line) => line !== "");
   if (lines.length < 4) {
     throw new Error(
-      `unexpected /host/proc output from control pod: ${JSON.stringify(stdout.slice(0, 200))}`,
+      `unexpected /proc output from control pod: ${JSON.stringify(stdout.slice(0, 200))}`,
     );
   }
   const load1 = Number(lines[0]);
@@ -1495,7 +1508,7 @@ export function readHostProcFromControl(kubeconfigPath) {
   ]) {
     if (!Number.isFinite(value) || value < 0) {
       throw new Error(
-        `could not parse ${label} from /host/proc output: ${JSON.stringify(stdout.slice(0, 200))}`,
+        `could not parse ${label} from /proc output: ${JSON.stringify(stdout.slice(0, 200))}`,
       );
     }
   }
@@ -1510,25 +1523,25 @@ export function readHostProcFromControl(kubeconfigPath) {
 export function assertHostMetricsMatchHostProc(metrics, proc) {
   if (Number(metrics?.cpu_count) !== proc.cpuCount) {
     throw new Error(
-      `HostService cpu_count ${JSON.stringify(metrics?.cpu_count)} does not match /host/proc/cpuinfo count ${proc.cpuCount}`,
+      `HostService cpu_count ${JSON.stringify(metrics?.cpu_count)} does not match /proc/cpuinfo count ${proc.cpuCount}`,
     );
   }
   if (Number(metrics?.memory_total_bytes) !== proc.memTotalBytes) {
     throw new Error(
-      `HostService memory_total_bytes ${JSON.stringify(metrics?.memory_total_bytes)} does not match /host/proc/meminfo MemTotal ${proc.memTotalBytes}`,
+      `HostService memory_total_bytes ${JSON.stringify(metrics?.memory_total_bytes)} does not match /proc/meminfo MemTotal ${proc.memTotalBytes}`,
     );
   }
   const uptimeDelta = Math.abs(Number(metrics?.uptime_seconds ?? -1) - proc.uptimeSeconds);
   if (!Number.isFinite(uptimeDelta) || uptimeDelta > 60) {
     throw new Error(
-      `HostService uptime_seconds ${JSON.stringify(metrics?.uptime_seconds)} diverges from /host/proc/uptime ${proc.uptimeSeconds} by ${uptimeDelta}s`,
+      `HostService uptime_seconds ${JSON.stringify(metrics?.uptime_seconds)} diverges from /proc/uptime ${proc.uptimeSeconds} by ${uptimeDelta}s`,
     );
   }
   const loadTolerance = Math.max(0.5, proc.load1 * 0.5);
   const loadDelta = Math.abs(Number(metrics?.load1 ?? -1) - proc.load1);
   if (!Number.isFinite(loadDelta) || loadDelta > loadTolerance) {
     throw new Error(
-      `HostService load1 ${JSON.stringify(metrics?.load1)} diverges from /host/proc/loadavg ${proc.load1} by ${loadDelta}`,
+      `HostService load1 ${JSON.stringify(metrics?.load1)} diverges from /proc/loadavg ${proc.load1} by ${loadDelta}`,
     );
   }
   return true;
@@ -1539,18 +1552,20 @@ function verifyHostMetrics(kubeconfigPath, apiUrl, token) {
     ["-n", NAMESPACE, "get", "deployment", "motherbase-control"],
     kubeconfigPath,
   );
-  assertHostProcRootEnv(controlDeployment);
-  const proc = readHostProcFromControl(kubeconfigPath);
+  assertNoHostProcEnv(controlDeployment);
+  const proc = readProcFromControl(kubeconfigPath);
   const response = connectJson(apiUrl, token, "/motherbase.v1.HostService/GetHostMetrics", {});
   assertHostMetricsMatchHostProc(response?.metrics, proc);
   console.log(
-    `e2e: M1-03 host metrics match /host/proc values: ${JSON.stringify({
-      proc,
-      load1: response.metrics.load1,
-      cpu_count: response.metrics.cpu_count,
-      uptime_seconds: response.metrics.uptime_seconds,
-      memory_total_bytes: response.metrics.memory_total_bytes,
-    })}`,
+    `e2e: M1-03 host metrics match kernel /proc values (container scope per approved Option A): ${JSON.stringify(
+      {
+        proc,
+        load1: response.metrics.load1,
+        cpu_count: response.metrics.cpu_count,
+        uptime_seconds: response.metrics.uptime_seconds,
+        memory_total_bytes: response.metrics.memory_total_bytes,
+      },
+    )}`,
   );
 }
 

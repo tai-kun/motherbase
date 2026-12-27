@@ -14,12 +14,12 @@ import {
   cleanupScratchDir,
   clusterNameForPid,
   parseProbeResults,
+  assertNoHostProcEnv,
   parseBootstrapToken,
   renderE2EConfigYaml,
   buildNodeProbeScript,
   parseClusterListJson,
   analyzeClusterCleanup,
-  assertHostProcRootEnv,
   cleanupClusterIfExists,
   parseTokenCreateOutput,
   assertGatewayPathServed,
@@ -533,7 +533,7 @@ void describe("M1-03 host metrics contract", () => {
     uptimeSeconds: 100_000,
   };
 
-  test("control Pod の MOTHERBASE_HOST_PROC_ROOT=/host/proc を検証する", () => {
+  test("control Pod が MOTHERBASE_HOST_PROC_ROOT を配線していないことを検証する", () => {
     // Arrange
     const deployment = {
       spec: {
@@ -541,12 +541,7 @@ void describe("M1-03 host metrics contract", () => {
           spec: {
             containers: [
               {
-                env: [
-                  {
-                    name: "MOTHERBASE_HOST_PROC_ROOT",
-                    value: "/host/proc",
-                  },
-                ],
+                env: [],
                 name: "control",
               },
             ],
@@ -556,16 +551,21 @@ void describe("M1-03 host metrics contract", () => {
     };
 
     // Act & Assert
-    assert.equal(assertHostProcRootEnv(deployment), true);
+    assert.equal(assertNoHostProcEnv(deployment), true);
     assert.throws(
       () =>
-        assertHostProcRootEnv({
+        assertNoHostProcEnv({
           spec: {
             template: {
               spec: {
                 containers: [
                   {
-                    env: [],
+                    env: [
+                      {
+                        name: "MOTHERBASE_HOST_PROC_ROOT",
+                        value: "/host/proc",
+                      },
+                    ],
                     name: "control",
                   },
                 ],
@@ -573,11 +573,11 @@ void describe("M1-03 host metrics contract", () => {
             },
           },
         }),
-      /MOTHERBASE_HOST_PROC_ROOT/u,
+      /removed the host \/proc wiring/u,
     );
     assert.throws(
       () =>
-        assertHostProcRootEnv({
+        assertNoHostProcEnv({
           spec: {
             template: {
               spec: {
@@ -596,11 +596,11 @@ void describe("M1-03 host metrics contract", () => {
             },
           },
         }),
-      /expected "\/host\/proc"/u,
+      /MOTHERBASE_HOST_PROC_ROOT/u,
     );
   });
 
-  test("メトリクスが /host/proc の値と一致する場合のみ成功する", () => {
+  test("メトリクスが /proc の値と一致する場合のみ成功する", () => {
     // Act & Assert
     assert.equal(
       assertHostMetricsMatchHostProc(
