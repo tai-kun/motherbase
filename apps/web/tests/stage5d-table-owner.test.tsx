@@ -24,10 +24,10 @@ import { fakeBucket, fakeObject, fakeWorkload, createFakeClients } from "./_fake
 import { mountWithQueryClient } from "./_query.js";
 
 const testsDir = import.meta.dirname;
-const componentsDir = resolve(testsDir, "..", "src", "components");
-const screensDir = resolve(testsDir, "..", "src", "screens");
+const srcDir = resolve(testsDir, "..", "src");
+const screensDir = resolve(srcDir, "screens");
 
-const TABLE_SCREENS = ["tokens", "workloads", "secrets", "s3"] as const;
+const TABLE_SCREENS = ["tokens", "workloads", "secrets", "s3", "sqlite"] as const;
 
 function screenSource(name: string): string {
   return readFileSync(resolve(screensDir, `${name}-page.tsx`), "utf8");
@@ -37,30 +37,60 @@ function headerTexts(root: ParentNode): string[] {
   return [...root.querySelectorAll("thead th")].map((cell) => cell.textContent?.trim() ?? "");
 }
 
-void describe("Stage 5d: データテーブル表示の単一オーナー化（solid-table）", () => {
-  test("data-table.tsx が @tanstack/solid-table を利用する共有オーナーである", () => {
+/** 指定パッケージへの import 文を抽出する（型 import かどうかの判定に使う）。 */
+function importStatementsOf(source: string, specifier: string): string[] {
+  return [
+    ...source.matchAll(
+      new RegExp(`import\\s+(type\\s+)?\\{[^;]*?\\}\\s+from\\s+"${specifier}"`, "gu"),
+    ),
+  ].map((match) => match[0]);
+}
+
+void describe("Stage 5d: データテーブル表示の単一オーナー化（TanStack Table）", () => {
+  test("_table.ts が公式 @tanstack/table-core を使用する共有オーナーである", () => {
     // Arrange
-    const source = readFileSync(resolve(componentsDir, "data-table.tsx"), "utf8");
+    const source = readFileSync(resolve(srcDir, "_table.ts"), "utf8");
 
     // Assert
-    expect(source.includes("@tanstack/solid-table"), "solid-table の import").toBe(true);
-    expect(/createTable|SolidTable|FlexRender/u.test(source), "solid-table API の使用").toBe(true);
-    expect(/export\s+(function|const)\s+DataTable\b/u.test(source), "DataTable の export").toBe(
-      true,
-    );
+    expect(/@tanstack\/table-core/u.test(source), "table-core（公式 core API）の使用").toBe(true);
+    expect(/export\s+function\s+createTable\b/u.test(source), "createTable の export").toBe(true);
+    expect(
+      /export\s+function\s+(flexRender|renderCell|renderHeader)/u.test(source),
+      "描画ヘルパーの export",
+    ).toBe(true);
+
+    // solid-* ラッパーは Solid 2 で import に失敗するため、型 import のみを許す
+    const wrapperImports = importStatementsOf(source, "@tanstack/solid-table");
+    for (const statement of wrapperImports) {
+      expect(
+        statement.startsWith("import type"),
+        `solid-table への import は型のみであること: ${statement.slice(0, 60)}…`,
+      ).toBe(true);
+    }
+    expect(
+      /import\s+\{[^;]*?\}\s+from\s+"@tanstack\/solid-table"/u.test(source),
+      "solid-table のランタイム import がないこと",
+    ).toBe(false);
   });
 
-  test("表形式画面は data-table 経由で描画し、solid-table を直接 import しない", () => {
+  test("表形式画面は _table 経由で描画し、solid-table のランタイム import をしない", () => {
     // Act / Assert
     for (const name of TABLE_SCREENS) {
       const source = screenSource(name);
       expect(
-        source.includes('from "../components/data-table.js"'),
-        `${name}: data-table.js の import`,
+        source.includes('from "../_table.js"'),
+        `${name}: _table.js（共有オーナー）の import`,
       ).toBe(true);
+      const wrapperImports = importStatementsOf(source, "@tanstack/solid-table");
+      for (const statement of wrapperImports) {
+        expect(
+          statement.startsWith("import type"),
+          `${name}: solid-table は型 import のみであること`,
+        ).toBe(true);
+      }
       expect(
-        source.includes("@tanstack/solid-table"),
-        `${name}: solid-table 直接 import の禁止`,
+        /import\s+\{[^;]*?\}\s+from\s+"@tanstack\/solid-table"/u.test(source),
+        `${name}: solid-table のランタイム import の禁止`,
       ).toBe(false);
     }
   });

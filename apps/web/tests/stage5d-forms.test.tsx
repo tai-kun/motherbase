@@ -15,20 +15,66 @@ import { fakeBucket, createFakeClients } from "./_fake-clients.js";
 import { mountWithQueryClient } from "./_query.js";
 
 const testsDir = import.meta.dirname;
-const s3Source = readFileSync(resolve(testsDir, "..", "src", "screens", "s3-page.tsx"), "utf8");
+const srcDir = resolve(testsDir, "..", "src");
+const secretsSource = readFileSync(resolve(srcDir, "screens", "secrets-page.tsx"), "utf8");
+const formAdapterSource = readFileSync(resolve(srcDir, "_form.ts"), "utf8");
 
 function putObjectResponse() {
   return create(PutObjectResponseSchema, {});
 }
 
-void describe("Stage 5d: S3 アップロードフォームのバリデーション統合（solid-form）", () => {
-  test("s3 画面が @tanstack/solid-form を利用する", () => {
+/** 指定パッケージへの import 文を抽出する（型 import かどうかの判定に使う）。 */
+function importStatementsOf(source: string, specifier: string): string[] {
+  return [
+    ...source.matchAll(
+      new RegExp(`import\\s+(type\\s+)?\\{[^;]*?\\}\\s+from\\s+"${specifier}"`, "gu"),
+    ),
+  ].map((match) => match[0]);
+}
+
+void describe("Stage 5d: フォームバリデーション統合（TanStack Form 互換アダプタ）", () => {
+  test("_form.ts が公式 @tanstack/form-core を使用する共有オーナーである", () => {
     // Assert
-    expect(s3Source.includes("@tanstack/solid-form"), "solid-form の import").toBe(true);
     expect(
-      /createForm|createFormHook|<Field\b|AppForm/u.test(s3Source),
-      "フォーム API の使用",
+      /@tanstack\/form-core/u.test(formAdapterSource),
+      "form-core（公式 core API）の使用",
     ).toBe(true);
+    expect(
+      /export\s+function\s+createForm\b/u.test(formAdapterSource),
+      "createForm の export",
+    ).toBe(true);
+
+    // solid-* ラッパーは Solid 2 で import に失敗するため、型 import のみを許す
+    const wrapperImports = importStatementsOf(formAdapterSource, "@tanstack/solid-form");
+    for (const statement of wrapperImports) {
+      expect(
+        statement.startsWith("import type"),
+        `solid-form への import は型のみであること: ${statement.slice(0, 60)}…`,
+      ).toBe(true);
+    }
+    expect(
+      /import\s+\{[^;]*?\}\s+from\s+"@tanstack\/solid-form"/u.test(formAdapterSource),
+      "solid-form のランタイム import がないこと",
+    ).toBe(false);
+  });
+
+  test("フォーム採用画面（secrets）は _form 経由で構築し、solid-form を直接 import しない", () => {
+    // Assert
+    expect(
+      secretsSource.includes('from "../_form.js"'),
+      "secrets: _form.js（共有オーナー）の import",
+    ).toBe(true);
+    const wrapperImports = importStatementsOf(secretsSource, "@tanstack/solid-form");
+    for (const statement of wrapperImports) {
+      expect(
+        statement.startsWith("import type"),
+        `secrets: solid-form は型 import のみであること`,
+      ).toBe(true);
+    }
+    expect(
+      /import\s+\{[^;]*?\}\s+from\s+"@tanstack\/solid-form"/u.test(secretsSource),
+      "secrets: solid-form のランタイム import の禁止",
+    ).toBe(false);
   });
 
   test("キー未入力の既存検証メッセージを維持する", async () => {
