@@ -1521,20 +1521,20 @@ export function readProcFromControl(kubeconfigPath) {
 }
 
 export function assertHostMetricsMatchHostProc(metrics, proc) {
-  if (Number(metrics?.cpu_count) !== proc.cpuCount) {
+  if (Number(metrics?.cpuCount) !== proc.cpuCount) {
     throw new Error(
-      `HostService cpu_count ${JSON.stringify(metrics?.cpu_count)} does not match /proc/cpuinfo count ${proc.cpuCount}`,
+      `HostService cpuCount ${JSON.stringify(metrics?.cpuCount)} does not match /proc/cpuinfo count ${proc.cpuCount}`,
     );
   }
-  if (Number(metrics?.memory_total_bytes) !== proc.memTotalBytes) {
+  if (Number(metrics?.memoryTotalBytes) !== proc.memTotalBytes) {
     throw new Error(
-      `HostService memory_total_bytes ${JSON.stringify(metrics?.memory_total_bytes)} does not match /proc/meminfo MemTotal ${proc.memTotalBytes}`,
+      `HostService memoryTotalBytes ${JSON.stringify(metrics?.memoryTotalBytes)} does not match /proc/meminfo MemTotal ${proc.memTotalBytes}`,
     );
   }
-  const uptimeDelta = Math.abs(Number(metrics?.uptime_seconds ?? -1) - proc.uptimeSeconds);
+  const uptimeDelta = Math.abs(Number(metrics?.uptimeSeconds ?? -1) - proc.uptimeSeconds);
   if (!Number.isFinite(uptimeDelta) || uptimeDelta > 60) {
     throw new Error(
-      `HostService uptime_seconds ${JSON.stringify(metrics?.uptime_seconds)} diverges from /proc/uptime ${proc.uptimeSeconds} by ${uptimeDelta}s`,
+      `HostService uptimeSeconds ${JSON.stringify(metrics?.uptimeSeconds)} diverges from /proc/uptime ${proc.uptimeSeconds} by ${uptimeDelta}s`,
     );
   }
   const loadTolerance = Math.max(0.5, proc.load1 * 0.5);
@@ -1561,9 +1561,9 @@ function verifyHostMetrics(kubeconfigPath, apiUrl, token) {
       {
         proc,
         load1: response.metrics.load1,
-        cpu_count: response.metrics.cpu_count,
-        uptime_seconds: response.metrics.uptime_seconds,
-        memory_total_bytes: response.metrics.memory_total_bytes,
+        cpuCount: response.metrics.cpuCount,
+        uptimeSeconds: response.metrics.uptimeSeconds,
+        memoryTotalBytes: response.metrics.memoryTotalBytes,
       },
     )}`,
   );
@@ -2025,6 +2025,11 @@ async function runCliMain() {
     console.error(`e2e:k3d failed: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   }
+  process.on("unhandledRejection", (reason) => {
+    console.error(
+      `e2e:k3d warning: unhandled rejection after verification settled (keep-alive teardown): ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`,
+    );
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {

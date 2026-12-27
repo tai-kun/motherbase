@@ -606,9 +606,9 @@ void describe("M1-03 host metrics contract", () => {
       assertHostMetricsMatchHostProc(
         {
           load1: 0.6,
-          cpu_count: 8,
-          uptime_seconds: 100_002,
-          memory_total_bytes: proc.memTotalBytes,
+          cpuCount: 8,
+          uptimeSeconds: 100_002,
+          memoryTotalBytes: proc.memTotalBytes,
         },
         proc,
       ),
@@ -618,34 +618,34 @@ void describe("M1-03 host metrics contract", () => {
       () =>
         assertHostMetricsMatchHostProc(
           {
-            cpu_count: 8,
-            memory_total_bytes: 1,
+            cpuCount: 8,
+            memoryTotalBytes: 1,
           },
           proc,
         ),
-      /memory_total_bytes/u,
+      /memoryTotalBytes/u,
     );
     assert.throws(
       () =>
         assertHostMetricsMatchHostProc(
           {
             load1: 0.5,
-            cpu_count: 8,
-            uptime_seconds: 100_500,
-            memory_total_bytes: proc.memTotalBytes,
+            cpuCount: 8,
+            uptimeSeconds: 100_500,
+            memoryTotalBytes: proc.memTotalBytes,
           },
           proc,
         ),
-      /uptime_seconds/u,
+      /uptimeSeconds/u,
     );
     assert.throws(
       () =>
         assertHostMetricsMatchHostProc(
           {
             load1: 9,
-            cpu_count: 8,
-            uptime_seconds: 100_000,
-            memory_total_bytes: proc.memTotalBytes,
+            cpuCount: 8,
+            uptimeSeconds: 100_000,
+            memoryTotalBytes: proc.memTotalBytes,
           },
           proc,
         ),
