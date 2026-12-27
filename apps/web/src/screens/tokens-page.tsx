@@ -3,12 +3,20 @@ import type { APIToken, MotherbaseClients } from "@motherbase/api";
 import { Role } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
+import type { ColumnDef } from "@tanstack/solid-table";
 import { For, Show, createMemo, createSignal } from "solid-js";
 
 import { hasErrorCode, describeError } from "../_errors.js";
 import { formatTimestamp } from "../_format.js";
 import { roleLabel } from "../_labels.js";
 import { queryDataOrNull, tokensQueryOptions } from "../_queries.js";
+import {
+  renderCell,
+  createTable,
+  renderHeader,
+  tableFeatures,
+  createColumnHelper,
+} from "../_table.js";
 import {
   Badge,
   Input,
@@ -47,8 +55,15 @@ interface PageNotice {
   readonly text: string;
 }
 
+const tokenTableFeatures = tableFeatures({});
+const tokenColumnHelper = createColumnHelper<typeof tokenTableFeatures, APIToken>();
+
 function isRevoked(token: APIToken): boolean {
   return token.revokedAt.trim() !== "";
+}
+
+function tokenCellClass(columnId: string): string | undefined {
+  return columnId === "prefix" ? shared["mono"] : undefined;
 }
 
 /** API トークンの一覧・作成・失効を行う画面です。 */
@@ -182,6 +197,61 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
       setRevokeBusy(false);
     }
   };
+
+  const columns: ColumnDef<typeof tokenTableFeatures, APIToken, unknown>[] =
+    tokenColumnHelper.columns([
+      tokenColumnHelper.accessor("name", {
+        cell: (info) => info.getValue(),
+        header: "名前",
+      }),
+      tokenColumnHelper.accessor("role", {
+        cell: (info) => roleLabel(info.getValue()),
+        header: "ロール",
+      }),
+      tokenColumnHelper.accessor("prefix", {
+        cell: (info) => info.getValue() || "—",
+        header: "プレフィックス",
+      }),
+      tokenColumnHelper.accessor("createdAt", {
+        cell: (info) => formatTimestamp(info.getValue()),
+        header: "作成日時",
+      }),
+      tokenColumnHelper.accessor("lastUsedAt", {
+        cell: (info) => formatTimestamp(info.getValue()),
+        header: "最終使用",
+      }),
+      tokenColumnHelper.display({
+        id: "status",
+        cell: (info) => (
+          <Show when={isRevoked(info.row.original)} fallback={<Badge tone="success">有効</Badge>}>
+            <Badge tone="neutral">失効済み</Badge>
+          </Show>
+        ),
+        header: "状態",
+      }),
+      tokenColumnHelper.display({
+        id: "actions",
+        cell: (info) => (
+          <Show
+            when={!isRevoked(info.row.original)}
+            fallback={<span class={shared["muted"]}>—</span>}
+          >
+            <Button size="small" variant="danger" onClick={() => openRevoke(info.row.original)}>
+              失効…
+            </Button>
+          </Show>
+        ),
+        header: "操作",
+      }),
+    ]);
+
+  const table = createTable({
+    features: tokenTableFeatures,
+    columns,
+    get data() {
+      return tokens() ?? [];
+    },
+  });
 
   return (
     <div class={shared["page"]}>
@@ -351,47 +421,25 @@ export function TokensPage(props: TokensPageProps): JSX.Element {
                   <table class={shared["table"]}>
                     <caption class={shared["srOnly"]}>API トークン一覧</caption>
                     <thead>
-                      <tr>
-                        <th scope="col">名前</th>
-                        <th scope="col">ロール</th>
-                        <th scope="col">プレフィックス</th>
-                        <th scope="col">作成日時</th>
-                        <th scope="col">最終使用</th>
-                        <th scope="col">状態</th>
-                        <th scope="col">操作</th>
-                      </tr>
+                      <For each={table.getHeaderGroups()}>
+                        {(headerGroup) => (
+                          <tr>
+                            <For each={headerGroup.headers}>
+                              {(header) => <th scope="col">{renderHeader(header)}</th>}
+                            </For>
+                          </tr>
+                        )}
+                      </For>
                     </thead>
                     <tbody>
-                      <For each={tokens() ?? []}>
-                        {(token) => (
+                      <For each={table.getRowModel().rows}>
+                        {(row) => (
                           <tr>
-                            <td>{token.name}</td>
-                            <td>{roleLabel(token.role)}</td>
-                            <td class={shared["mono"]}>{token.prefix || "—"}</td>
-                            <td>{formatTimestamp(token.createdAt)}</td>
-                            <td>{formatTimestamp(token.lastUsedAt)}</td>
-                            <td>
-                              <Show
-                                when={isRevoked(token)}
-                                fallback={<Badge tone="success">有効</Badge>}
-                              >
-                                <Badge tone="neutral">失効済み</Badge>
-                              </Show>
-                            </td>
-                            <td>
-                              <Show
-                                when={!isRevoked(token)}
-                                fallback={<span class={shared["muted"]}>—</span>}
-                              >
-                                <Button
-                                  size="small"
-                                  variant="danger"
-                                  onClick={() => openRevoke(token)}
-                                >
-                                  失効…
-                                </Button>
-                              </Show>
-                            </td>
+                            <For each={row.getAllCells()}>
+                              {(cell) => (
+                                <td class={tokenCellClass(cell.column.id)}>{renderCell(cell)}</td>
+                              )}
+                            </For>
                           </tr>
                         )}
                       </For>

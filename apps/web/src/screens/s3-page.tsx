@@ -1,6 +1,7 @@
 import type { BucketInfo, ObjectInfo, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
+import type { ColumnDef } from "@tanstack/solid-table";
 import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { textToBytes } from "../_base64.js";
@@ -13,6 +14,13 @@ import {
   s3BucketsQueryOptions,
   s3ObjectsQueryOptions,
 } from "../_queries.js";
+import {
+  renderCell,
+  createTable,
+  renderHeader,
+  tableFeatures,
+  createColumnHelper,
+} from "../_table.js";
 import {
   Badge,
   Input,
@@ -49,6 +57,23 @@ interface Notice {
 }
 
 const SIGNED_URL_EXPIRES_SECONDS = 300n;
+const s3TableFeatures = tableFeatures({});
+const objectColumnHelper = createColumnHelper<typeof s3TableFeatures, ObjectInfo>();
+
+function objectCellClass(columnId: string): string | undefined {
+  if (columnId === "key") {
+    return `${shared["mono"] ?? ""} ${shared["breakAll"] ?? ""}`.trim();
+  }
+  if (columnId === "etag") {
+    return shared["mono"];
+  }
+
+  return undefined;
+}
+
+function objectCellTitle(columnId: string, object: ObjectInfo): string | undefined {
+  return columnId === "etag" ? object.etag : undefined;
+}
 
 function bucketItemClass(selected: boolean): string {
   return selected
@@ -355,6 +380,58 @@ export function S3Page(props: S3PageProps): JSX.Element {
     }
   };
 
+  const columns: ColumnDef<typeof s3TableFeatures, ObjectInfo, unknown>[] =
+    objectColumnHelper.columns([
+      objectColumnHelper.accessor("key", {
+        cell: (info) => info.getValue(),
+        header: "キー",
+      }),
+      objectColumnHelper.accessor("sizeBytes", {
+        cell: (info) => formatBytes(info.getValue()),
+        header: "サイズ",
+      }),
+      objectColumnHelper.accessor("contentType", {
+        cell: (info) => info.getValue() || "—",
+        header: "コンテンツタイプ",
+      }),
+      objectColumnHelper.accessor("lastModified", {
+        cell: (info) => formatTimestamp(info.getValue()),
+        header: "更新時刻",
+      }),
+      objectColumnHelper.accessor("etag", {
+        cell: (info) => shortDigest(info.getValue()),
+        header: "ETag",
+      }),
+      objectColumnHelper.display({
+        id: "actions",
+        cell: (info) => (
+          <div class={styles["rowActions"]}>
+            <Button
+              size="small"
+              disabled={signedBusyKey() !== null}
+              onClick={() => void handleSignedUrl(info.row.original)}
+            >
+              {signedBusyKey() === info.row.original.key ? "生成中…" : "署名 URL"}
+            </Button>
+            <Button size="small" variant="danger" onClick={() => openDelete(info.row.original)}>
+              削除…
+            </Button>
+          </div>
+        ),
+        header: "操作",
+      }),
+    ]);
+
+  const objectsTable = createTable({
+    features: s3TableFeatures,
+    columns,
+    get data() {
+      return objects() ?? [];
+    },
+  });
+  const objectHeaderGroups = createMemo(() => objectsTable.getHeaderGroups());
+  const objectRows = createMemo(() => objectsTable.getRowModel().rows);
+
   return (
     <div class={shared["page"]}>
       <header class={shared["pageHeader"]}>
@@ -521,48 +598,35 @@ export function S3Page(props: S3PageProps): JSX.Element {
                                 <table class={shared["table"]}>
                                   <caption class={shared["srOnly"]}>オブジェクト一覧</caption>
                                   <thead>
-                                    <tr>
-                                      <th scope="col">キー</th>
-                                      <th scope="col">サイズ</th>
-                                      <th scope="col">コンテンツタイプ</th>
-                                      <th scope="col">更新時刻</th>
-                                      <th scope="col">ETag</th>
-                                      <th scope="col">操作</th>
-                                    </tr>
+                                    <For each={objectHeaderGroups()}>
+                                      {(headerGroup) => (
+                                        <tr>
+                                          <For each={headerGroup.headers}>
+                                            {(header) => (
+                                              <th scope="col">{renderHeader(header)}</th>
+                                            )}
+                                          </For>
+                                        </tr>
+                                      )}
+                                    </For>
                                   </thead>
                                   <tbody>
-                                    <For each={objects() ?? []}>
-                                      {(object) => (
+                                    <For each={objectRows()}>
+                                      {(row) => (
                                         <tr>
-                                          <td class={[shared["mono"], shared["breakAll"]]}>
-                                            {object.key}
-                                          </td>
-                                          <td>{formatBytes(object.sizeBytes)}</td>
-                                          <td>{object.contentType || "—"}</td>
-                                          <td>{formatTimestamp(object.lastModified)}</td>
-                                          <td class={shared["mono"]} title={object.etag}>
-                                            {shortDigest(object.etag)}
-                                          </td>
-                                          <td>
-                                            <div class={styles["rowActions"]}>
-                                              <Button
-                                                size="small"
-                                                disabled={signedBusyKey() !== null}
-                                                onClick={() => void handleSignedUrl(object)}
+                                          <For each={row.getAllCells()}>
+                                            {(cell) => (
+                                              <td
+                                                class={objectCellClass(cell.column.id)}
+                                                title={objectCellTitle(
+                                                  cell.column.id,
+                                                  cell.row.original,
+                                                )}
                                               >
-                                                {signedBusyKey() === object.key
-                                                  ? "生成中…"
-                                                  : "署名 URL"}
-                                              </Button>
-                                              <Button
-                                                size="small"
-                                                variant="danger"
-                                                onClick={() => openDelete(object)}
-                                              >
-                                                削除…
-                                              </Button>
-                                            </div>
-                                          </td>
+                                                {renderCell(cell)}
+                                              </td>
+                                            )}
+                                          </For>
                                         </tr>
                                       )}
                                     </For>

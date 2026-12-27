@@ -6,6 +6,7 @@ import type {
 } from "@motherbase/api";
 import { Role } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
+import { createHotkey } from "@tanstack/solid-hotkeys";
 import { useQuery, QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import {
   Link,
@@ -40,7 +41,9 @@ import {
 } from "../_queries.js";
 import { isRouteId, routeMeta, ROUTE_META, DEFAULT_ROUTE } from "../_routing.js";
 import type { RouteId } from "../_routing.js";
-import { Badge, Banner, Button, LoadingState } from "../components/ui.js";
+import { setThemePreference, useThemePreference } from "../_theme.client.js";
+import type { ThemePreference } from "../_theme.client.js";
+import { Badge, Banner, Button, Select, LoadingState } from "../components/ui.js";
 import { KvPage } from "./kv-page.js";
 import { LogsPage } from "./logs-page.js";
 import { NotFoundPage } from "./not-found-page.js";
@@ -56,6 +59,25 @@ import styles from "./shell.module.css";
 
 const ConfigPage = lazy(() => import("./config-page.js"), { export: "ConfigPage" });
 const SqlitePage = lazy(() => import("./sqlite-page.js"), { export: "SqlitePage" });
+
+const THEME_OPTIONS = [
+  {
+    label: "システム",
+    value: "system",
+  },
+  {
+    label: "ライト",
+    value: "light",
+  },
+  {
+    label: "ダーク",
+    value: "dark",
+  },
+] as const;
+
+function isThemePreference(value: string): value is ThemePreference {
+  return value === "system" || value === "light" || value === "dark";
+}
 
 export interface ShellProps {
   readonly clients: MotherbaseClients;
@@ -103,6 +125,7 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
   const [isMobile, setIsMobile] = createSignal(mobileQuery?.matches ?? false);
   const [loggingOut, setLoggingOut] = createSignal(false);
   const [logoutError, setLogoutError] = createSignal<string | null>(null);
+  const themePreference = useThemePreference();
 
   const whoAmIQuery = useQuery(() => whoAmIQueryOptions(props.clients));
   const configQuery = useQuery(() => configQueryOptions(props.clients));
@@ -114,12 +137,6 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
 
   const handleMobileChange = (event: MediaQueryListEvent): void => {
     setIsMobile(event.matches);
-  };
-
-  const handleWindowKeydown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape" && navOpen()) {
-      setNavOpen(false);
-    }
   };
 
   createEffect(
@@ -136,12 +153,21 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
     },
   );
 
+  createHotkey(
+    "Escape",
+    () => {
+      setNavOpen(false);
+    },
+    {
+      target: window,
+      enabled: () => navOpen(),
+    },
+  );
+
   onSettled(() => {
-    window.addEventListener("keydown", handleWindowKeydown);
     mobileQuery?.addEventListener("change", handleMobileChange);
 
     return () => {
-      window.removeEventListener("keydown", handleWindowKeydown);
       mobileQuery?.removeEventListener("change", handleMobileChange);
     };
   });
@@ -255,6 +281,17 @@ function ShellChrome(props: ShellChromeProps): JSX.Element {
                   <dd>{authModeLabel(props.status.mode)}</dd>
                 </div>
               </dl>
+              <Select
+                id="theme-preference"
+                label="テーマ"
+                value={themePreference()}
+                options={THEME_OPTIONS}
+                onValueChange={(value) => {
+                  if (isThemePreference(value)) {
+                    setThemePreference(value);
+                  }
+                }}
+              />
               <Show when={logoutError()}>
                 <p role="alert" class={styles["menuError"]}>
                   {logoutError()}

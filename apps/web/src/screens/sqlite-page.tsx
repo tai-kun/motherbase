@@ -7,6 +7,7 @@ import type {
 } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
+import type { ColumnDef } from "@tanstack/solid-table";
 import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
@@ -23,6 +24,7 @@ import {
   formatExecSummary,
   buildTablePreviewSql,
 } from "../_sqlite.js";
+import { renderCell, createTable, renderHeader, tableFeatures } from "../_table.js";
 import { CodeEditor } from "../components/code-editor.js";
 import {
   Badge,
@@ -54,6 +56,7 @@ interface PageNotice {
 
 const QUERY_MAX_ROWS = 500;
 const SQLITE_EXTENSIONS = "fts5, sqlite-vec（常時有効・読み取り専用）";
+const sqliteTableFeatures = tableFeatures({});
 
 function databaseItemClass(selected: boolean): string {
   return selected
@@ -314,6 +317,26 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
     setSql(buildTablePreviewSql(table.name));
     setResultError(null);
   };
+
+  const queryTable = createTable({
+    features: sqliteTableFeatures,
+    get columns() {
+      const result = queryResult();
+
+      return (
+        result?.columns.map(
+          (column, columnIndex): ColumnDef<typeof sqliteTableFeatures, string[], unknown> => ({
+            id: `column-${columnIndex.toString()}`,
+            cell: (info) => info.row.original[columnIndex] ?? "NULL",
+            header: column,
+          }),
+        ) ?? []
+      );
+    },
+    get data() {
+      return parsedRows();
+    },
+  });
 
   return (
     <div class={shared["page"]}>
@@ -636,21 +659,23 @@ export function SqlitePage(props: SqlitePageProps): JSX.Element {
                             <table class={shared["table"]}>
                               <caption class={shared["srOnly"]}>クエリ結果</caption>
                               <thead>
-                                <tr>
-                                  <For each={result().columns}>
-                                    {(column) => <th scope="col">{column}</th>}
-                                  </For>
-                                </tr>
+                                <For each={queryTable.getHeaderGroups()}>
+                                  {(headerGroup) => (
+                                    <tr>
+                                      <For each={headerGroup.headers}>
+                                        {(header) => <th scope="col">{renderHeader(header)}</th>}
+                                      </For>
+                                    </tr>
+                                  )}
+                                </For>
                               </thead>
                               <tbody>
-                                <For each={parsedRows()}>
+                                <For each={queryTable.getRowModel().rows}>
                                   {(row) => (
                                     <tr>
-                                      <For each={result().columns}>
-                                        {(_, index) => (
-                                          <td class={styles["resultCell"]}>
-                                            {row[index()] ?? "NULL"}
-                                          </td>
+                                      <For each={row.getAllCells()}>
+                                        {(cell) => (
+                                          <td class={styles["resultCell"]}>{renderCell(cell)}</td>
                                         )}
                                       </For>
                                     </tr>

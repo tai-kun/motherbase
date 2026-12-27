@@ -1,12 +1,31 @@
 import type { SecretMetadata, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
+import type { FormOptions } from "@tanstack/solid-form";
 import { useQuery } from "@tanstack/solid-query";
+import type { ColumnDef } from "@tanstack/solid-table";
 import { For, Show, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
+import { createForm } from "../_form.js";
 import { formatTimestamp } from "../_format.js";
 import { queryDataOrNull, secretsQueryOptions } from "../_queries.js";
-import { Badge, Modal, Banner, EmptyState, ErrorState, LoadingState } from "../components/ui.js";
+import {
+  renderCell,
+  createTable,
+  renderHeader,
+  tableFeatures,
+  createColumnHelper,
+} from "../_table.js";
+import {
+  Badge,
+  Input,
+  Modal,
+  Banner,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../components/ui.js";
 
 import shared from "../components/page.module.css";
 
@@ -15,6 +34,36 @@ export interface SecretsPageProps {
 }
 
 const SECRET_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/u;
+
+const secretTableFeatures = tableFeatures({});
+const secretColumnHelper = createColumnHelper<typeof secretTableFeatures, SecretMetadata>();
+
+interface SecretFormValues {
+  readonly name: string;
+  readonly value: string;
+}
+
+export type SecretFormOptions = FormOptions<
+  SecretFormValues,
+  [],
+  unknown,
+  void,
+  unknown,
+  undefined
+>;
+
+function validateSecretForm(values: SecretFormValues): string | null {
+  const secretName = values.name.trim();
+  const secretValue = values.value;
+  if (secretName === "" || secretValue === "") {
+    return "シークレット名と値を入力してください。";
+  }
+  if (!SECRET_NAME_PATTERN.test(secretName)) {
+    return "シークレット名は大文字英字・数字・アンダースコアで入力してください（例: DATABASE_PASSWORD）。";
+  }
+
+  return null;
+}
 
 interface PageNotice {
   readonly tone: "info" | "success" | "warning" | "error";
@@ -30,8 +79,6 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
   const loading = () => secretsQuery.isFetching;
   const error = () => (secretsQuery.isError ? describeError(secretsQuery.error) : null);
 
-  const [name, setName] = createSignal("");
-  const [value, setValue] = createSignal("");
   const [formError, setFormError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
 
@@ -43,31 +90,13 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
     await secretsQuery.refetch();
   };
 
-  const handleSave = async (event: SubmitEvent): Promise<void> => {
-    event.preventDefault();
-    const secretName = name().trim();
-    const secretValue = value();
-    if (secretName === "" || secretValue === "") {
-      setFormError("シークレット名と値を入力してください。");
-
-      return;
-    }
-    if (!SECRET_NAME_PATTERN.test(secretName)) {
-      setFormError(
-        "シークレット名は大文字英字・数字・アンダースコアで入力してください（例: DATABASE_PASSWORD）。",
-      );
-
-      return;
-    }
-    setSaving(true);
-    setFormError(null);
-    setNotice(null);
+  const submitSecret = async (values: SecretFormValues): Promise<void> => {
     try {
       const response = await props.clients.secrets.setSecret({
-        name: secretName,
-        value: secretValue,
+        name: values.name.trim(),
+        value: values.value,
       });
-      setValue("");
+      form.setFieldValue("value", "");
       const metadata = response.secret;
       if (metadata !== undefined) {
         setNotice({
@@ -76,7 +105,7 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
         });
       } else {
         setNotice({
-          text: `シークレット「${secretName}」を保存しました。値は表示されません。`,
+          text: `シークレット「${values.name.trim()}」を保存しました。値は表示されません。`,
           tone: "success",
         });
       }
@@ -86,6 +115,38 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
     } finally {
       setSaving(false);
     }
+  };
+
+  const form = createForm(() => ({
+    validators: [
+      {
+        run: ({ value, createErrorMap }) => {
+          const message = validateSecretForm(value);
+
+          return message === null ? null : createErrorMap({ form: message });
+        },
+      },
+    ],
+    defaultValues: {
+      name: "",
+      value: "",
+    },
+  }));
+
+  const handleSave = (event: SubmitEvent): void => {
+    event.preventDefault();
+    const values = form.state.values;
+    const validationError = validateSecretForm(values);
+    void form.handleSubmit();
+    if (validationError !== null) {
+      setFormError(validationError);
+
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    setNotice(null);
+    void submitSecret(values);
   };
 
   const openDelete = (secret: SecretMetadata): void => {
@@ -115,6 +176,51 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
     }
   };
 
+  const columns: ColumnDef<typeof secretTableFeatures, SecretMetadata, unknown>[] =
+    secretColumnHelper.columns([
+      secretColumnHelper.accessor("name", {
+        cell: (info) => <span class={shared["mono"]}>{info.getValue()}</span>,
+        header: "名前",
+      }),
+      secretColumnHelper.accessor("activeVersion", {
+        cell: (info) => <Badge tone="success">v{info.getValue().toString()}</Badge>,
+        header: "有効バージョン",
+      }),
+      secretColumnHelper.accessor("previousVersion", {
+        cell: (info) => (
+          <Show when={info.getValue() > 0} fallback={<span class={shared["muted"]}>—</span>}>
+            <Badge tone="neutral">v{info.getValue().toString()}</Badge>
+          </Show>
+        ),
+        header: "前バージョン",
+      }),
+      secretColumnHelper.accessor("generation", {
+        cell: (info) => <>#{info.getValue().toString()}</>,
+        header: "世代",
+      }),
+      secretColumnHelper.accessor("updatedAt", {
+        cell: (info) => <>{formatTimestamp(info.getValue())}</>,
+        header: "更新時刻",
+      }),
+      secretColumnHelper.display({
+        id: "actions",
+        cell: (info) => (
+          <Button size="small" variant="danger" onClick={() => openDelete(info.row.original)}>
+            削除…
+          </Button>
+        ),
+        header: "操作",
+      }),
+    ]);
+
+  const table = createTable({
+    features: secretTableFeatures,
+    columns,
+    get data() {
+      return secrets() ?? [];
+    },
+  });
+
   return (
     <div class={shared["page"]}>
       <header class={shared["pageHeader"]}>
@@ -125,14 +231,9 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
           </p>
         </div>
         <div class={shared["pageActions"]}>
-          <button
-            type="button"
-            class={shared["button"]}
-            disabled={loading()}
-            onClick={() => void loadSecrets()}
-          >
+          <Button disabled={loading()} onClick={() => void loadSecrets()}>
             {loading() ? "更新中…" : "更新"}
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -164,52 +265,48 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
               {formError()}
             </Banner>
           </Show>
-          <form class={shared["stack"]} onSubmit={(event) => void handleSave(event)}>
+          <form class={shared["stack"]} onSubmit={handleSave}>
             <div class={shared["toolbar"]}>
-              <div class={shared["field"]}>
-                <label for="secret-name" class={shared["fieldLabel"]}>
-                  シークレット名
-                </label>
-                <input
-                  id="secret-name"
-                  name="name"
-                  type="text"
-                  class={shared["input"]}
-                  title="大文字英字・数字・アンダースコア（先頭は英字または _）"
-                  value={name()}
-                  pattern="[A-Z_][A-Z0-9_]*"
-                  spellcheck={false}
-                  placeholder="例: DATABASE_PASSWORD"
-                  autocomplete="off"
-                  onInput={(event) => setName(event.currentTarget.value)}
-                />
-                <span class={shared["muted"]}>
-                  大文字英字・数字・アンダースコア（先頭は英字または _）
-                </span>
-              </div>
-              <div class={shared["field"]}>
-                <label for="secret-value" class={shared["fieldLabel"]}>
-                  値（保存後に表示されません）
-                </label>
-                <input
-                  id="secret-value"
-                  name="value"
-                  type="password"
-                  class={shared["input"]}
-                  value={value()}
-                  placeholder="新しいシークレット値"
-                  autocomplete="new-password"
-                  onInput={(event) => setValue(event.currentTarget.value)}
-                />
-              </div>
+              <form.Field name="name">
+                {(field) => (
+                  <div class={shared["field"]}>
+                    <Input
+                      id="secret-name"
+                      name="name"
+                      type="text"
+                      label="シークレット名"
+                      title="大文字英字・数字・アンダースコア（先頭は英字または _）"
+                      value={field().value}
+                      pattern="[A-Z_][A-Z0-9_]*"
+                      spellcheck={false}
+                      placeholder="例: DATABASE_PASSWORD"
+                      autocomplete="off"
+                      onValueChange={(next) => field().handleChange(next)}
+                    />
+                    <span class={shared["muted"]}>
+                      大文字英字・数字・アンダースコア（先頭は英字または _）
+                    </span>
+                  </div>
+                )}
+              </form.Field>
+              <form.Field name="value">
+                {(field) => (
+                  <Input
+                    id="secret-value"
+                    name="value"
+                    type="password"
+                    label="値（保存後に表示されません）"
+                    value={field().value}
+                    placeholder="新しいシークレット値"
+                    autocomplete="new-password"
+                    onValueChange={(next) => field().handleChange(next)}
+                  />
+                )}
+              </form.Field>
               <div class={shared["pageActions"]}>
-                <button
-                  type="submit"
-                  class={[shared["button"], shared["buttonPrimary"]]}
-                  disabled={saving()}
-                >
+                <Button type="submit" variant="primary" disabled={saving()}>
                   {saving() ? "保存中…" : "保存する"}
-                </button>
+                </Button>
               </div>
             </div>
             <p class={shared["muted"]}>
@@ -252,48 +349,23 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
                 <table class={shared["table"]}>
                   <caption class={shared["srOnly"]}>シークレットのメタデータ一覧</caption>
                   <thead>
-                    <tr>
-                      <th scope="col">名前</th>
-                      <th scope="col">有効バージョン</th>
-                      <th scope="col">前バージョン</th>
-                      <th scope="col">世代</th>
-                      <th scope="col">更新時刻</th>
-                      <th scope="col">操作</th>
-                    </tr>
+                    <For each={table.getHeaderGroups()}>
+                      {(headerGroup) => (
+                        <tr>
+                          <For each={headerGroup.headers}>
+                            {(header) => <th scope="col">{renderHeader(header)}</th>}
+                          </For>
+                        </tr>
+                      )}
+                    </For>
                   </thead>
                   <tbody>
-                    <For each={secrets() ?? []}>
-                      {(secret) => (
+                    <For each={table.getRowModel().rows}>
+                      {(row) => (
                         <tr>
-                          <td>
-                            <span class={shared["mono"]}>{secret.name}</span>
-                          </td>
-                          <td>
-                            <Badge tone="success">v{secret.activeVersion.toString()}</Badge>
-                          </td>
-                          <td>
-                            <Show
-                              when={secret.previousVersion > 0}
-                              fallback={<span class={shared["muted"]}>—</span>}
-                            >
-                              <Badge tone="neutral">v{secret.previousVersion.toString()}</Badge>
-                            </Show>
-                          </td>
-                          <td>#{secret.generation.toString()}</td>
-                          <td>{formatTimestamp(secret.updatedAt)}</td>
-                          <td>
-                            <button
-                              type="button"
-                              class={[
-                                shared["button"],
-                                shared["buttonDanger"],
-                                shared["buttonSmall"],
-                              ]}
-                              onClick={() => openDelete(secret)}
-                            >
-                              削除…
-                            </button>
-                          </td>
+                          <For each={row.getAllCells()}>
+                            {(cell) => <td>{renderCell(cell)}</td>}
+                          </For>
                         </tr>
                       )}
                     </For>
@@ -315,22 +387,16 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
             title="シークレットの削除"
             footer={
               <>
-                <button
-                  type="button"
-                  class={shared["button"]}
-                  disabled={deleteBusy()}
-                  onClick={() => setDeleteTarget(null)}
-                >
+                <Button disabled={deleteBusy()} onClick={() => setDeleteTarget(null)}>
                   キャンセル
-                </button>
-                <button
-                  type="button"
-                  class={[shared["button"], shared["buttonDanger"]]}
+                </Button>
+                <Button
+                  variant="danger"
                   disabled={deleteBusy()}
                   onClick={() => void handleDelete()}
                 >
                   {deleteBusy() ? "削除中…" : "削除する"}
-                </button>
+                </Button>
               </>
             }
             onClose={() => {
