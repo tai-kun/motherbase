@@ -532,7 +532,10 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
             <ol
               ref={setLogListElement}
               class={styles["logList"]}
-              style={{ height: `${virtualizer.getTotalSize()}px` }}
+              style={{
+                height: `${virtualizer.getTotalSize()}px`,
+                "--log-list-height": `${virtualizer.getTotalSize()}px`,
+              }}
             >
               <For each={virtualizer.getVirtualItems()}>
                 {(virtualRow: VirtualItem<string>) => {

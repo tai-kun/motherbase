@@ -2,6 +2,7 @@ import { SolidUplot } from "@dschz/solid-uplot";
 import type { JSX } from "@solidjs/web";
 
 import { historyChartData } from "../_metrics.js";
+import { safeSyncRectPlugin } from "./_uplot-safe-sync-rect.js";
 
 import styles from "./cpu-history-chart.module.css";
 
@@ -68,6 +69,7 @@ export function CpuHistoryChart(props: CpuHistoryChartProps): JSX.Element {
             stroke: lineColor,
           },
         ]}
+        plugins={[safeSyncRectPlugin]}
         autoResize
       />
     </div>

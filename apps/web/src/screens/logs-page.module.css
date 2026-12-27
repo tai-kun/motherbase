@@ -10,6 +10,7 @@
 }
 
 .logList {
+  position: relative;
   display: flex;
   flex-direction: column;
   max-height: 560px;
@@ -17,6 +18,13 @@
   margin: 0;
   overflow-y: auto;
   list-style: none;
+}
+
+.logList::after {
+  content: "";
+  display: block;
+  flex-shrink: 0;
+  height: var(--log-list-height, 0px);
 }
 
 .logRow {
