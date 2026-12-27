@@ -41,9 +41,11 @@ var _ motherbasev1connect.S3ServiceHandler = (*Service)(nil)
 
 // Options configures an S3 Service.
 type Options struct {
-	DataDir          string
-	Spec             func() *configspec.Spec
-	Authz            principal.Authorizer
+	DataDir string
+	Spec    func() *configspec.Spec
+	Authz   principal.Authorizer
+	// BaseURL is the public workload-plane origin used to sign presigned URLs
+	// and to authenticate path-style /s3/ requests.
 	BaseURL          string
 	AccessKey        string
 	SecretKey        string
