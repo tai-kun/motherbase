@@ -99,6 +99,7 @@ export function workloadsQueryOptions(clients: MotherbaseClients) {
     select: (response): WorkloadStatus[] => response.workloads,
     queryFn: () => clients.workloads.listWorkloads({}),
     queryKey: queryKeys.workloads,
+    reconcile: "name",
   });
 }
 
@@ -110,6 +111,7 @@ export function artifactsQueryOptions(clients: MotherbaseClients, workload: stri
       return response.artifacts;
     },
     queryKey: queryKeys.artifacts(workload),
+    reconcile: "digest",
   });
 }
 
@@ -121,6 +123,7 @@ export function databasesQueryOptions(clients: MotherbaseClients) {
       return response.databases;
     },
     queryKey: queryKeys.databases,
+    reconcile: "name",
   });
 }
 
@@ -132,6 +135,7 @@ export function tablesQueryOptions(clients: MotherbaseClients, database: string)
       return response.tables;
     },
     queryKey: queryKeys.tables(database),
+    reconcile: "name",
   });
 }
 
@@ -143,6 +147,7 @@ export function secretsQueryOptions(clients: MotherbaseClients) {
       return response.secrets;
     },
     queryKey: queryKeys.secrets,
+    reconcile: "name",
   });
 }
 
@@ -189,6 +194,7 @@ export function s3BucketsQueryOptions(clients: MotherbaseClients) {
       return response.buckets;
     },
     queryKey: queryKeys.s3Buckets,
+    reconcile: "name",
   });
 }
 
@@ -203,6 +209,7 @@ export function s3ObjectsQueryOptions(clients: MotherbaseClients, bucket: string
       return response.objects;
     },
     queryKey: queryKeys.s3Objects(bucket, prefix),
+    reconcile: "key",
   });
 }
 

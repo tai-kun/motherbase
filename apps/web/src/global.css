@@ -14,10 +14,12 @@
   --color-text-muted: var(--spectrum-gray-600);
   --color-accent: var(--spectrum-accent-content-color-default);
   --color-accent-hover: var(--spectrum-accent-content-color-hover);
+  --color-on-accent-soft: var(--spectrum-accent-content-color-default);
   --color-accent-soft: var(--spectrum-accent-subtle-background-color-default);
   --color-accent-border: var(--spectrum-blue-300);
   --color-on-accent: var(--spectrum-gray-25);
   --color-success: var(--spectrum-positive-color-900);
+  --color-on-success-soft: var(--spectrum-positive-color-1100);
   --color-success-soft: var(--spectrum-positive-subtle-background-color-default);
   --color-success-border: var(--spectrum-positive-color-400);
   --color-warning: var(--spectrum-notice-color-1000);
@@ -54,6 +56,7 @@
     --color-danger: #ff8a8a;
     --color-danger-hover: #ffaaaa;
     --color-on-danger: #2a0d0e;
+    --color-on-accent-soft: var(--spectrum-blue-1100);
   }
 }
 
