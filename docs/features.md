@@ -10,13 +10,13 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 
 - **ワンイメージ・マルチロール**: `motherbase control` / `motherbase isolate-runner` / `motherbase pod-wrapper` を単一イメージに同梱し、`k3s` / `k3d` に配置します。
 - **JS Isolate**: バンドル済み `workerd` で JavaScript ワークロードを実行します。
-- **Wasm Isolate**: `wazero` で WASI preview1 の `.wasm` を実行します。M1 では Wasm から Binding を呼び出せないため、`wasm-isolate` に Binding を設定する新規構成は拒否します。
+- **Wasm Isolate**: `wazero` で WASI preview1 の `.wasm` を実行します。M1 では Wasm から Binding を呼び出せないため、`wasm-isolate` に Binding を設定する新規構成は検証エラーで拒否します（D-1 承認済み。Wasm Isolate のホスト Binding は M2/M3 予定・未実装）。
 - **Go / JS Pod**: `pod-wrapper` が `CGO_ENABLED=0` の Go 静的バイナリまたは単一 JS を実行します。成果物は digest 検証後に展開され、Graceful Shutdown / preStop / メモリ監視などの暴走防止ガードを持ちます。
 - **成果物の配布分離**: ワークロード Pod は control の共有データ PVC をマウントせず、認証付きの成果物取得 API から有効な世代を digest 検証付きで取得します。
 - **成果物管理**: CLI と Web UI から成果物をアップロードでき、世代管理とロールバック（直前または世代指定）を利用できます。GitHub リポジトリ連携は未実装です。
 - **PVC 4 パターン**: 標準 / 高速 × 永続 / 一時のボリュームを Pod ワークロードで利用できます。`mb init` は高速ティア用の `motherbase-fast` StorageClass も作成します。永続 PVC には削除保護アノテーションが付与されます。`replicas > 1` と永続ボリュームの併用は拒否します。
 - **Graceful Shutdown / Drain**: gateway、isolate、pod-wrapper の終了処理と preStop を実装しています。
-- **未実装（M2 / M3 予定）**: 汎用 OCI イメージ実行、GPU / ハードウェアデバイスパススルー、カナリア / Blue-Green、Pre/Post-deploy フック、GitHub 連携。
+- **未実装（M2 / M3 予定）**: 汎用 OCI 脱出ハッチ（`oci-pod`、M1 では検証エラーで拒否）、GPU / ハードウェアデバイスパススルー（M1 では `gpu: true` を拒否）、Wasm Isolate のホスト Binding、カナリア / Blue-Green、Pre/Post-deploy フック、GitHub 連携。
 
 ### トリガー・実行モデル
 
@@ -28,7 +28,7 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 
 - **Shared SQLite**:
   - 複数ワークロードと Web UI から利用できる SQLite データベース（WAL、ワークロード単位の Read/Write 認可）。
-  - FTS5 と `sqlite-vec` は M1 では常時有効です。`extensions` は既定の `[fts5, sqlite-vec]` 以外を受け付けません。
+  - FTS5 と `sqlite-vec`（公式 v0.1.9 の正規再ビルド、来歴は `third_party/sqlite-vec/PROVENANCE.json`）は M1 では常時有効です。`extensions` は既定の `[fts5, sqlite-vec]` 以外を受け付けません。
   - Web UI でデータベース一覧、テーブル閲覧、読み取り Query、Exec、削除を実行できます。
   - `deletion_protection` による設定遷移の保護と、管理 API の削除保護（`force` は admin の明示指定）を実装しています。
   - マイグレーション自動適用 / ロールバック、ブランチング、PITR は未実装です（`pitr: true` は検証エラー、UI は未対応表示）。
@@ -40,11 +40,11 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 
 ### ネットワーク・エッジ・セキュリティ
 
-- **Zero-Trust Mesh**: ワークロード向け NetworkPolicy、短命 Capability Token（HMAC 署名）、Casbin ベースの Binding / サービス呼び出し ACL を実装しています。
+- **Zero-Trust Mesh**: ワークロード向け NetworkPolicy、短命 Capability Token（HMAC 署名）、Casbin ベースの Binding / サービス呼び出し ACL を実装しています。内部 TLS（control 8443）と CA 配布、ワークロード bootstrap token の 24h 寿命も実装済みで、strict な CNI クロスネームスペース拒否の実クラスタ検証は Stage 7 予定です。
 - **公開範囲**: `public` は無認証、`protected` は認証済み human principal、`internal` はクラスタ内部向けです。
 - **Egress 制御**: Pod は `deny` / `allow` / ドメイン・CIDR の allowlist を設定できます。M1 の isolate は `deny` のみ許可し、`*.` ワイルドカード allowlist は拒否します。
 - **Gateway セキュリティ**: CORS、セキュリティヘッダ、レートリミットを設定に従って適用します。既定値は CORS origins `*`、許可メソッド `GET/POST/PUT/PATCH/DELETE/OPTIONS`、許可ヘッダー `Content-Type/Authorization/Connect-Protocol-Version/Connect-Timeout-Ms/Connect-Content-Encoding`、max age 600、HSTS 有効、レートリミット有効（20 req/s、burst 40）です。
-- **TLS**: `gateway.tls` の `off` / `custom` / `acme` を検証し、ゲートウェイで処理します。ゲートウェイの待受方式と ACME 実行設定（`email` / `domains` / `storage_dir`）は起動時に固定されるため、`gateway.tls.mode` やこれらの ACME フィールドを変更する設定は再起動・再配備が必要として push / `mb diff` で拒否します（同じ `custom` モード内での証明書・鍵ファイルのパス変更と内容の更新はライブ反映・再読込されます）。自動 ACME の配備導線（443 / チャレンジ経路を含む）は M1 では限定的です。
+- **TLS**: `gateway.tls` の `off` / `custom` / `acme` を検証し、ゲートウェイで処理します。ゲートウェイの待受方式と ACME 実行設定（`email` / `domains` / `storage_dir`）は起動時に固定されるため、`gateway.tls.mode` やこれらの ACME フィールドを変更する設定は再起動・再配備が必要として push / `mb diff` で拒否します（同じ `custom` モード内での証明書・鍵ファイルのパス変更と内容の更新はライブ反映・再読込されます）。ACME の 443 公開・HTTP-01 チャレンジ経路・永続ストレージ配線は `mb init` が生成します。実 ACME 発行の実環境検証は Stage 7 予定です。
 - **シークレット管理**: AES-256-GCM で暗号化して保存し、最新 2 世代（`NAME` と `NAME_PREVIOUS`）を注入します。isolate はリクエストごとに最新値を取得し、Pod は再起動時に反映します。
 - **未実装（M2 / M3 予定）**: 静的サイト / SPA ホスティング、HTTP エッジキャッシュ、TCP / UDP プロキシ、期限付き共有リンク、チーム RBAC。
 
@@ -72,10 +72,10 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 ### 開発体験・観測性・運用
 
 - **設定同期**: `motherbase.yaml` を `mb push` / `mb pull` / `mb diff` と Web UI で同期します。JSON Schema は `mb schema` と API から取得でき、M1 未対応フィールドは説明と `deprecated` で示します。
-- **Web UI**: 概要（ホスト監視・ワークロード要約）、設定、ワークロード（状態・アップロード・ロールバック）、SQLite、シークレット、ログ、KV、S3、API トークン、パスキー登録を提供します。
+- **Web UI**: 概要（ホスト監視・ワークロード要約）、設定、ワークロード（状態・アップロード・ロールバック）、SQLite、シークレット、ログ、KV、S3、API トークン、パスキー登録を提供します。UI は SolidJS v2、`@ui-sdk/solid`、Spectrum 2 トークン CSS、TanStack Solid 群（一部 core + 薄いアダプタ）、uPlot、CodeMirror 6 で構成します（`@dschz/solid-flow` + `elkjs` は M2 予定・未導入）。
 - **ログ**: 構造化ログの履歴検索と、Connect サーバーストリーム（`WatchLogs`）によるライブ配信を提供します（WebSocket は未採用）。
-- **ホスト監視**: 実行環境の `/proc` とデータディレクトリのファイルシステム情報を収集して表示します。
-- **検証・リリースゲート**: `mise run spec:check` が要件と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です。現時点では承認・実装完了や k3d 実行前提が整わない限り `release:check` は想定どおり失敗し、残ブロッカーを列挙します。
+- **ホスト監視**: ホスト `/proc`（`MOTHERBASE_HOST_PROC_ROOT` 優先、未設定時は `/proc` へフォールバック）とデータディレクトリのファイルシステム情報を収集して表示します。
+- **検証・リリースゲート**: `mise run spec:check` が要件と技術スタックの整合性を検証します。`mise run release:check` は `test` → `audit` → `e2e:render` → `e2e:k3d` → `node scripts/check-requirements.mjs --release` を順に実行します。`e2e:render` には Playwright ブラウザー、`e2e:k3d` には Docker / k3d / kubectl と `fs.inotify.max_user_instances >= 1024` を満たす準備済みホストが必要です。現時点では Stage 7 の実クラスタ検証待ち要件（M1-03 / M1-07 / M1-14 / M1-20）があるため `--release` は想定どおり不合格となり、残ブロッカーを列挙します。
 - **未実装（M2 / M3 予定）**: `mb dev`、`mb types`、`mb db pull` / `mb s3 sync`、DLQ ローカル再現、環境分離（Namespace）、軽量分散トレーシング、構成トポロジー図、テストコンソール / OpenAPI ビューア、バックアップ / リストア、標準形式エクスポート、`mb upgrade`、アプリテンプレート、監査ログ、自動ハウスキーピング / 異常通知 / 一時停止モード。
 
 ## 2. M1 の設定契約と互換動作
@@ -87,10 +87,10 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 - `crdts` / `topics` の宣言およびそれらへの Binding
 - `http` 以外のトリガー（`cron` / `once` / `queue` / `topic` / `crdt`）
 - Egress の `*.` ワイルドカード
-- `wasm-isolate` への Binding
-- すべてのランタイムでの `gpu: true`
-- `oci-pod` ランタイム
-- isolate の `resources.cpu`、`egress != deny`、`replicas != 1`
+- `wasm-isolate` への Binding（D-1 承認済みの M1 スコープ外）
+- すべてのランタイムでの `gpu: true`（D-3 承認済みの M1 スコープ外）
+- `oci-pod` ランタイム（D-2 承認済みの M1 スコープ外）
+- isolate の `egress != deny`、`replicas != 1`、`wasm-isolate` の `resources.cpu`
 - 永続ボリュームを持つワークロードの `replicas > 1`
 - 54 文字を超えるワークロード名、生成 PVC 名の重複
 - DNS-1123 ラベル違反のワークロード名（末尾ハイフンなど）、予約ボリューム名（`artifact-tmp` / `motherbase-data`）、予約シークレット名（`PATH` / `HOME` / `TMPDIR` / `PORT` / `MOTHERBASE_*`）、同一ワークロードでの `X` と `X_PREVIOUS` の併用
@@ -109,7 +109,7 @@ MotherBase の現行実装（M1）と、未実装・計画中の機能を明確�
 
 ## 4. M3 予定（未実装）
 
-- Durable Execution、カナリア / Blue-Green 切替、HTTP エッジキャッシュ / タグパージ、TCP / UDP 任意ポートプロキシ
+- Durable Execution、カナリア / Blue-Green 切替、HTTP エッジキャッシュ / タグパージ、TCP / UDP 任意ポートプロキシ、汎用 OCI 脱出ハッチ（`oci-pod`）、GPU / ハードウェアデバイスパススルー、Wasm Isolate のホスト Binding（D-1/D-2/D-3 承認済みの M1 スコープ外項目）
 - エンドユーザー向け認証 BaaS、メール送信抽象化、オンザフライ画像変換、LLM / AI ゲートウェイ
 - チーム RBAC、軽量分散トレーシング（OpenTelemetry）、テストコンソール / OpenAPI ビューア、アプリテンプレート、リソース予算保護、SQLite マイグレーション & ブランチング
 

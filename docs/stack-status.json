@@ -26,7 +26,7 @@
       "dependency": "github.com/tetratelabs/wazero",
       "import_evidence": "internal/runtime/isolate/wasm.go",
       "approval_required": false,
-      "notes": "WASI preview1 runtime is used at runtime; WASI host bindings are rejected in M1 (scope deviation approval tracked by M1-09)."
+      "notes": "WASI preview1 runtime is used at runtime; WASI host bindings are rejected in M1 by approved decision D-1 (M1-09 scope exclusion; host bindings deferred to M2/M3)."
     },
     {
       "name": "ncruces/go-sqlite3 + FTS5/sqlite-vec",
@@ -35,7 +35,7 @@
       "dependency": "github.com/ncruces/go-sqlite3",
       "import_evidence": "internal/data/sqlitedb/sqlitedb.go",
       "approval_required": false,
-      "notes": "FTS5 is registered at connection initialization; sqlite-vec v0.1.9 is vendored under third_party/sqlite-vec as generated Go code built from the official asg017/sqlite-vec release amalgamation (MIT OR Apache-2.0) with machine-checked provenance in PROVENANCE.json and a third_party license gate (scripts/check-third-party-licenses.mjs). JS bundle and Go standard library notices are included under third_party/licenses/. PITR/Litestream is planned for M2."
+      "notes": "D-4 approved: FTS5 is registered at connection initialization; sqlite-vec v0.1.9 is vendored under third_party/sqlite-vec as generated Go code built from the official asg017/sqlite-vec release amalgamation (MIT OR Apache-2.0) with machine-checked provenance in PROVENANCE.json and a third_party license gate (scripts/check-third-party-licenses.mjs). JS bundle and Go standard library notices are included under third_party/licenses/. PITR/Litestream is planned for M2."
     },
     {
       "name": "reearth/ygo",
@@ -53,16 +53,16 @@
       "dependency": "k8s.io/client-go",
       "import_evidence": "internal/runtime/k8s/reconcile.go",
       "approval_required": false,
-      "notes": "Used for Deployment/Service/Secret/PVC/NetworkPolicy reconciliation; SharedIndexInformer/Watch based realtime monitoring is not implemented (list/get polling), so the tech_stack row is partial."
+      "notes": "Used for Deployment/Service/Secret/PVC/NetworkPolicy reconciliation. D-6 approved list/get polling as the M1 monitoring approach; SharedIndexInformer/Watch based realtime monitoring is not implemented and remains planned for later milestones, so the row stays partial."
     },
     {
       "name": "chi",
-      "required": true,
+      "required": false,
       "status": "not-adopted",
       "dependency": "github.com/go-chi/chi/v5",
       "import_evidence": null,
-      "approval_required": true,
-      "notes": "docs/tech_stack.md specifies net/http + chi, but implementation uses http.NewServeMux in internal/control/http.go and custom gateway middleware. Requires implementation or user-approved tech_stack revision."
+      "approval_required": false,
+      "notes": "D-6 approved: chi is not adopted. Standard net/http + http.NewServeMux (internal/control/http.go) with custom gateway middleware is formally adopted in docs/tech_stack.md."
     },
     {
       "name": "caddyserver/certmagic",
@@ -71,7 +71,7 @@
       "dependency": "github.com/caddyserver/certmagic",
       "import_evidence": "internal/gateway/tls.go",
       "approval_required": false,
-      "notes": "ACME/custom TLS runtime is implemented, but mb init does not expose 443/ACME challenge wiring and TLS mode changes require restart. Deployment wiring pending (M1-07)."
+      "notes": "ACME/custom TLS runtime and mb init deployment wiring (443 publishing, HTTP-01 challenge path, persistent storage under /var/lib/motherbase, gateway.tls seeding) are implemented. Real ACME issuance against a live environment is pending Stage 7 cluster verification (M1-07); TLS mode changes still require restart (push-rejected)."
     },
     {
       "name": "coder/websocket",
@@ -186,11 +186,11 @@
     {
       "name": "ui-sdk",
       "required": true,
-      "status": "partial",
+      "status": "implemented",
       "dependency": ["@ui-sdk/core", "@ui-sdk/solid"],
       "import_evidence": ["apps/web/src/index.tsx", "apps/web/package.json"],
-      "approval_required": true,
-      "notes": "@ui-sdk/core and @ui-sdk/solid 0.1.0-beta.26 are adopted via pnpm catalog; layer.css is imported in apps/web/src/index.tsx and optimizeDeps excludes @ui-sdk/core. Component migration to ui-sdk behaviors continues in later Stage 5 work; approval_required remains until Stage 6."
+      "approval_required": false,
+      "notes": "D-5 approved: @ui-sdk/core and @ui-sdk/solid 0.1.0-beta.26 are adopted via pnpm catalog; layer.css is imported in apps/web/src/index.tsx, optimizeDeps excludes @ui-sdk/core, and shared UI primitives/screens use @ui-sdk/solid components (Stage 5 complete; REQ-09 audit PASS)."
     },
     {
       "name": "Adobe Spectrum 2",
@@ -198,13 +198,13 @@
       "status": "implemented",
       "dependency": "@spectrum-css/tokens",
       "import_evidence": ["apps/web/src/index.tsx", "apps/web/src/global.css"],
-      "approval_required": true,
-      "notes": "@spectrum-css/tokens 16.0.2 CSS (global/light/dark/medium) is imported via the Vite pipeline and existing CSS variables in global.css map to Spectrum 2 tokens; light/dark are driven by prefers-color-scheme theme classes. Component-level Spectrum styling continues in later Stage 5 work; approval_required remains until Stage 6."
+      "approval_required": false,
+      "notes": "D-5 approved: official Spectrum 2 Solid components do not exist, so Spectrum 2 is built with @spectrum-css/tokens 16.0.2 token CSS (global/light/dark/medium imported via the Vite pipeline), global.css variables mapped to Spectrum 2 tokens, light/dark prefers-color-scheme theme classes, and @ui-sdk/solid beta components."
     },
     {
       "name": "TanStack Solid group",
       "required": true,
-      "status": "partial",
+      "status": "implemented",
       "dependency": [
         "@tanstack/solid-router",
         "@tanstack/solid-query",
@@ -218,8 +218,8 @@
         "@tanstack/solid-devtools"
       ],
       "import_evidence": ["apps/web/package.json", "pnpm-workspace.yaml"],
-      "approval_required": true,
-      "notes": "All TanStack Solid packages are adopted via the pnpm catalog (solid-router 2.0.0-rc.12, solid-query 6.0.0-rc.7, table 9.3.8, virtual 3.14.4, form 2.0.0-alpha.4, store 1.0.0-alpha.0, db 1.0.0-rc.1.10, hotkeys 1.1.0, pacer 0.25.0, devtools 0.9.2) and installed in apps/web/package.json. Runtime migration to Router/Query/Table/etc. follows in Stage 5b-5d; approval_required remains until Stage 6."
+      "approval_required": false,
+      "notes": "D-5 approved (including alpha/rc): all TanStack Solid packages are adopted via the pnpm catalog and installed in apps/web/package.json. solid-router, solid-query, solid-virtual, solid-hotkeys, solid-store and solid-devtools are used directly; solid-table/form/pacer/db are incompatible with Solid 2 (issue #2342), so runtime uses @tanstack/table-core, form-core, pacer and db plus thin adapters (_table*.ts, _form.ts, _pacer.ts, _db.ts)."
     },
     {
       "name": "@connectrpc/connect-web",
@@ -251,8 +251,8 @@
       "status": "planned",
       "dependency": ["@dschz/solid-flow", "elkjs"],
       "import_evidence": null,
-      "approval_required": true,
-      "notes": "Roadmap M2 topology diagram; no graph UI or dependency yet. Approval required for tech_stack adoption/revision before implementation."
+      "approval_required": false,
+      "notes": "D-5 approved: deferred to M2 (topology diagram). Not introduced in M1; no graph UI or dependency yet."
     },
     {
       "name": "uPlot (@dschz/solid-uplot)",
@@ -263,8 +263,8 @@
         "apps/web/src/components/cpu-history-chart.tsx",
         "apps/web/src/screens/overview-page.tsx"
       ],
-      "approval_required": true,
-      "notes": "@dschz/solid-uplot 1.4.1 with uplot 1.6.32 replaces the custom SVG CPU history chart in overview-page.tsx and renders the real _metrics.ts history. approval_required remains until Stage 6."
+      "approval_required": false,
+      "notes": "D-5 approved: @dschz/solid-uplot 1.4.1 with uplot 1.6.32 replaces the custom SVG CPU history chart in overview-page.tsx and renders the real _metrics.ts history; safe syncRect adapter (_uplot-safe-sync-rect.ts) suppresses the ResizeObserver crash in @dschz/solid-uplot 1.4.1."
     }
   ]
 }

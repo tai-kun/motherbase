@@ -51,15 +51,18 @@
       "id": "M1-03",
       "title": "ホスト監視（CPU / メモリ / ディスク / 負荷）",
       "status": "partial",
-      "summary": "hostmonitor が /proc とデータディレクトリの statfs を収集し、Connect HostService と概要画面で表示する。",
+      "summary": "hostmonitor が /proc（MOTHERBASE_HOST_PROC_ROOT 優先）とデータディレクトリの statfs を収集し、Connect HostService と概要画面で表示する。",
       "files": [
         "internal/hostmonitor/collector.go",
         "internal/control/services.go",
         "internal/control/control.go",
+        "internal/install/manifest.go",
         "apps/web/src/screens/overview-page.tsx"
       ],
       "tests": [
         "internal/hostmonitor/collector_test.go",
+        "internal/hostmonitor/host_proc_root_test.go",
+        "internal/install/hostproc_manifest_test.go",
         "internal/control/data_test.go",
         "apps/web/tests/overview-page.test.tsx",
         "tests/browser/overview.spec.ts"
@@ -67,7 +70,7 @@
       "evidence": ["mise run test"],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "部分実装: インストールマニフェストはホスト /proc を hostPath マウントせず、HostProcRoot も CLI から設定できないため、既定ではコンテナ名前空間の /proc とデータ PVC の statfs を観測する。ホスト全体の値とは一致しない場合がある。"
+      "notes": "実装完了・Stage 7 で実クラスタ検証予定: インストールマニフェストはホスト /proc を hostPath で /host/proc に読み取り専用マウントし、control に MOTHERBASE_HOST_PROC_ROOT=/host/proc を設定する。hostmonitor はその root 配下の /proc とデータディレクトリの statfs を収集し、未設定または利用不能時は /proc にフォールバックする。実クラスタでのホスト値一致検証は Stage 7 で実施する。"
     },
     {
       "id": "M1-04",
@@ -122,7 +125,7 @@
       "evidence": ["mise run test"],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "Bootstrap token は初期管理者作成専用。トークンはハッシュ保存され、平文は作成時に一度だけ表示。"
+      "notes": "実装完了・Stage 7 で実クラスタ検証予定: Bootstrap token は初期管理者作成専用。API トークンはハッシュ保存され、平文は作成時に一度だけ表示。ワークロード bootstrap token は構成リビジョン記録から 24h で失効し、期限後は capability 取得・更新を 401 で拒否する（fail-closed）。内部 TLS（control 8443）と CA 配布の実クラスタ検証は Stage 7 で実施する。"
     },
     {
       "id": "M1-06",
@@ -150,22 +153,27 @@
       "id": "M1-07",
       "title": "TLS / 自動 ACME 証明書",
       "status": "partial",
-      "summary": "gateway.tls の off/custom/acme を検証し、certmagic による ACME TLSConfig と custom 証明書リロードを実装。",
+      "summary": "gateway.tls の off/custom/acme を検証し、certmagic による ACME TLSConfig、custom 証明書リロード、mb init の 443/HTTP-01 チャレンジ経路・永続ストレージ配線を実装。",
       "files": [
         "internal/gateway/tls.go",
+        "internal/gateway/tls_listener.go",
         "internal/control/control.go",
         "internal/install/manifest.go",
+        "internal/install/install.go",
         "internal/configspec/validate.go"
       ],
       "tests": [
         "internal/gateway/tls_test.go",
+        "internal/gateway/acme_serve_order_test.go",
         "internal/gateway/hardening_test.go",
-        "internal/control/gateway_test.go"
+        "internal/control/gateway_test.go",
+        "internal/control/gateway_tls_seed_test.go",
+        "internal/install/acme_wiring_test.go"
       ],
       "evidence": ["mise run test"],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "部分実装: certmagic ランタイムはあるが mb init は 443/ACME チャレンジ経路を公開せず、TLS モード切替および ACME の email/domains/storage_dir 変更は push で拒否され再起動が必要。実 ACME 発行の配備導線と実環境検証は未完了。"
+      "notes": "実装完了・Stage 7 で実クラスタ検証予定: mb init は --tls-mode / --acme-email / --acme-domain / --acme-storage-dir を受け付け、gateway.tls seed、443 公開、HTTP-01 チャレンジ経路、/var/lib/motherbase 配下の永続ストレージをマニフェストへ配線する。TLS モード切替と ACME の email/domains/storage_dir 変更は push で拒否され再起動が必要。実 ACME 発行の実環境検証は Stage 7 で実施する。"
     },
     {
       "id": "M1-08",
@@ -193,7 +201,7 @@
       "id": "M1-09",
       "title": "Wasm Isolate（wazero / WASI preview1）",
       "status": "partial",
-      "summary": "wazero で WASI preview1 モジュールを実行し、メモリ上限、タイムアウト、レスポンス上限、stdout JSON envelope 変換を提供する。",
+      "summary": "wazero で WASI preview1 モジュールを実行し、メモリ上限、タイムアウト、レスポンス上限、stdout JSON envelope 変換を提供する。M1 では wasm-isolate への Binding 設定を検証エラーで拒否する。",
       "files": [
         "internal/runtime/isolate/wasm.go",
         "internal/runtime/isolate/server.go",
@@ -206,9 +214,9 @@
         "internal/configspec/validate_test.go"
       ],
       "evidence": ["mise run test"],
-      "release_blocking": true,
-      "approval_required": true,
-      "notes": "部分実装かつスコープ逸脱承認待ち: WASI preview1 にソケット/ホスト import がなく Binding を呼べないため、M1 では wasm-isolate の Binding 設定を検証エラーで拒否する。データ接続要件を満たすにはホスト Binding 実装または tech_stack/仕様改訂のユーザー承認が必要。"
+      "release_blocking": false,
+      "approval_required": false,
+      "notes": "実装済み（WASI preview1 ランタイム）・M1 スコープ外（D-1 承認済み）: WASI preview1 にはソケット/ホスト import がなく Binding を呼べないため、M1 では wasm-isolate への Binding 設定を検証エラーで明示拒否することを仕様とする。Wasm Binding（ホスト Binding 実装）は M2/M3 へ繰り越し。"
     },
     {
       "id": "M1-10",
@@ -238,8 +246,8 @@
     {
       "id": "M1-11",
       "title": "汎用 OCI 脱出ハッチ（oci-pod）",
-      "status": "blocked",
-      "summary": "M1 では oci-pod ランタイムを設定検証と Kubernetes render の両方で明示的に拒否する。",
+      "status": "planned",
+      "summary": "M1 では oci-pod ランタイムを設定検証と Kubernetes render の両方で明示的に拒否する（M1 スコープ外・D-2 承認済み）。汎用 OCI 脱出ハッチは M2/M3 へ繰り越す。",
       "files": [
         "internal/configspec/validate.go",
         "internal/runtime/k8s/render.go",
@@ -251,15 +259,15 @@
         "internal/runtime/k8s/render_test.go"
       ],
       "evidence": ["mise run test"],
-      "release_blocking": true,
-      "approval_required": true,
-      "notes": "ブロック・承認待ち: M1 ロードマップの OCI 脱出ハッチは、pod-wrapper 等価の secrets/bindings/ライフサイクル実装がないため拒否へ仕様変更した。実装または M1 スコープからの除外についてユーザー承認が必要。"
+      "release_blocking": false,
+      "approval_required": false,
+      "notes": "M1 スコープ外（D-2 承認済み）: pod-wrapper 等価の secrets/bindings/ライフサイクル実装がないため、M1 では oci-pod を設定検証と Kubernetes render の両方で明示拒否することを仕様として承認。汎用 OCI 脱出ハッチの実装は M2/M3 へ繰り越し。"
     },
     {
       "id": "M1-12",
       "title": "GPU / ハードウェアデバイスパススルー",
-      "status": "blocked",
-      "summary": "M1 では gpu: true を全ランタイムで検証エラーとして拒否する。",
+      "status": "planned",
+      "summary": "M1 では gpu: true を全ランタイムで検証エラーとして拒否する（M1 スコープ外・D-3 承認済み）。GPU / ハードウェアデバイスパススルーは M2/M3 へ繰り越す。",
       "files": [
         "internal/configspec/validate.go",
         "internal/configspec/types.go",
@@ -273,9 +281,9 @@
         "internal/runtime/k8s/render_test.go"
       ],
       "evidence": ["mise run test"],
-      "release_blocking": true,
-      "approval_required": true,
-      "notes": "ブロック・承認待ち: device plugin 導入・デバイス割当・ノード選択が未実装のため M1 では拒否する。M1 での GPU 除外（M2/M3 以降扱い）についてユーザー承認が必要。"
+      "release_blocking": false,
+      "approval_required": false,
+      "notes": "M1 スコープ外（D-3 承認済み）: device plugin 導入・デバイス割当・ノード選択が未実装のため、M1 では gpu: true を全ランタイムで検証エラーとして拒否することを仕様として承認。GPU / ハードウェアデバイスパススルーの実装は M2/M3 へ繰り越し。"
     },
     {
       "id": "M1-13",
@@ -306,16 +314,19 @@
       "id": "M1-14",
       "title": "暴走防止ガード / リソース制限",
       "status": "partial",
-      "summary": "isolate の同時実行セマフォ・タイムアウト・RSS/メモリ上限・レスポンス上限と、pod-wrapper の RSS 監視・Kubernetes resources limit を実装。",
+      "summary": "isolate の同時実行セマフォ・設定可能なタイムアウト（timeout_ms）・js-isolate の CPU 予算・RSS/メモリ上限・レスポンス上限と、pod-wrapper の RSS 監視・Kubernetes resources limit を実装。",
       "files": [
         "internal/runtime/isolate/server.go",
         "internal/runtime/isolate/workerd.go",
         "internal/runtime/isolate/wasm.go",
         "internal/runtime/pod/run.go",
         "internal/runtime/k8s/render.go",
-        "internal/control/http.go"
+        "internal/control/http.go",
+        "internal/configspec/validate.go"
       ],
       "tests": [
+        "internal/configspec/runaway_guard_test.go",
+        "internal/runtime/isolate/runaway_guard_test.go",
         "internal/runtime/isolate/server_test.go",
         "internal/runtime/isolate/workerd_test.go",
         "internal/runtime/isolate/wasm_test.go",
@@ -326,7 +337,7 @@
       "evidence": ["mise run test"],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "部分実装: cgroup memory.current 等のカーネル上限連携はなく、isolate の CPU 上限・replicas != 1・設定可能な per-request timeout は M1 非対応（検証エラー/固定 30s）。pod-wrapper は resources.memory から算出した MOTHERBASE_MEMORY_LIMIT_BYTES で監視する。"
+      "notes": "実装完了・Stage 7 で実クラスタ検証予定: js-isolate は resources.cpu（ms/request 予算、既定 30000ms）と timeout_ms（1〜300000ms、既定 30000ms）を受理し、isolate-runner が workerd の CPU 使用量を監視して上限超過時にリクエストを決定論的に失敗させる。wasm-isolate は CPU metering を持たないため resources.cpu を検証エラーで拒否する。egress / replicas != 1 は isolate の M1 制約、cgroup memory.current 等のカーネル上限連携は未実装。pod-wrapper は resources.memory から算出した MOTHERBASE_MEMORY_LIMIT_BYTES で監視する。実クラスタ検証は Stage 7 で実施する。"
     },
     {
       "id": "M1-15",
@@ -339,7 +350,10 @@
         "internal/data/sqlitedb/sql.go",
         "internal/data/sqlitedb/auth.go",
         "internal/control/config_server.go",
-        "apps/web/src/screens/sqlite-page.tsx"
+        "apps/web/src/screens/sqlite-page.tsx",
+        "third_party/sqlite-vec/PROVENANCE.json",
+        "NOTICE",
+        "scripts/check-third-party-licenses.mjs"
       ],
       "tests": [
         "internal/data/sqlitedb/sqlitedb_test.go",
@@ -347,12 +361,14 @@
         "apps/web/tests/sqlite-page.test.tsx",
         "internal/control/data_test.go",
         "internal/control/integrity_test.go",
-        "tests/browser/sqlite.spec.ts"
+        "tests/browser/sqlite.spec.ts",
+        "scripts/tests/check-third-party-licenses.test.mjs",
+        "scripts/tests/check-licenses.test.mjs"
       ],
-      "evidence": ["mise run test"],
+      "evidence": ["mise run test", "node scripts/check-licenses.mjs"],
       "release_blocking": true,
-      "approval_required": true,
-      "notes": "実装は完了（implemented）だが法務承認待ち: M1 は extensions として [fts5, sqlite-vec] のみ受理し両拡張は常時有効。sqlite-vec は third_party/sqlite-vec に vendored され luist18/sqlite-vec-go 依存は解消済みだが、vendored vec0 の来歴はライセンス未確認の luist18 モジュール由来（上流 MIT/Apache として帰属）であり、JS バンドルのライセンス文書と Go 標準ライブラリの notice が同梱されておらず、third_party は自動ライセンスゲートの対象外のため独立検証で法務レビュー未完了と判定。PITR/ブランチングは未実装で UI は未対応表示（M1-16）。deletion_protection の解除は force_delete_protected 明示が必要。"
+      "approval_required": false,
+      "notes": "D-4 承認済み・法務レビュー完了（機械検証済み）: M1 は extensions として [fts5, sqlite-vec] のみ受理し両拡張は常時有効。sqlite-vec は公式 asg017/sqlite-vec v0.1.9（MIT OR Apache-2.0、commit e9f598abfa0c06b328d8fe5da9c3760cce74be10）の正規アマルガメーションから wasm2go v0.4.25 / libc-gen v0.4.25 で再ビルドした third_party/sqlite-vec/vec0 を使用し、来歴を third_party/sqlite-vec/PROVENANCE.json に記録。NOTICE と third_party/licenses（Go 標準ライブラリ・JS バンドル・workerd 通知）を整備し、scripts/check-third-party-licenses.mjs を含むライセンスゲートを third_party まで拡充済み。PITR/ブランチングは未実装で UI は未対応表示（M1-16）。deletion_protection の解除は force_delete_protected 明示が必要。"
     },
     {
       "id": "M1-16",
@@ -454,6 +470,10 @@
       ],
       "tests": [
         "internal/install/install_test.go",
+        "internal/install/internal_tls_manifest_test.go",
+        "internal/install/internal_tls_bundle_test.go",
+        "internal/control/adminhost_isolation_test.go",
+        "internal/control/workload_token_expiry_test.go",
         "internal/runtime/k8s/render_test.go",
         "internal/mesh/capability_test.go",
         "internal/mesh/authorizer_test.go",
@@ -465,7 +485,7 @@
       "evidence": ["mise run test", "mise run e2e:k3d"],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "部分実装: 実 k3d フル E2E は 2026-12-20 の本セッションで一時的に inotify=1024 へ変更（検証後 128 に復元）して成功。scripts/e2e-k3d.mjs は実 install、auth/token、js-isolate(workerd)+js-pod の配備と gateway 応答、共有 PVC マウント不在、必須 NetworkPolicy、isolate-runner への未署名直接アクセス拒否（401/blocked）、secret/SQLite FTS5/KV lease/S3/logs、generation2 push+rollback、cleanup と kubeconfig 不変を確認した。ただし strict な CNI クロスネームスペース拒否の検証はスクリプト範囲外のため、status partial / release_blocking true を維持する。"
+      "notes": "部分実装・Stage 7 で実 k3d 検証予定: 内部 TLS 8443・CA 配布、ワークロード bootstrap token の 24h 寿命（fail-closed）、NetworkPolicy、HMAC Capability Token、Casbin ACL/invoke 認可は実装済み。scripts/e2e-k3d.mjs は実 install、auth/token、js-isolate(workerd)+js-pod の配備と gateway 応答、共有 PVC マウント不在、必須 NetworkPolicy、isolate-runner への未署名直接アクセス拒否（401/blocked）、secret/SQLite FTS5/KV lease/S3/logs、generation2 push+rollback、cleanup と kubeconfig 不変を確認した。strict な CNI クロスネームスペース拒否の検証はスクリプト範囲外のため、Stage 7 で実クラスタ検証し、現時点では status partial / release_blocking true を維持する。"
     },
     {
       "id": "M1-21",
@@ -497,7 +517,7 @@
       "evidence": ["mise run test"],
       "release_blocking": true,
       "approval_required": false,
-      "notes": "M1 では未対応の pitr、crdts/topics、HTTP 以外の trigger、wasm Binding、gpu、oci-pod、isolate の CPU/egress/replicas 制約を拒否。保存済み旧リビジョンは互換読み込みして unsupported 表示。"
+      "notes": "M1 では未対応の pitr、crdts/topics、HTTP 以外の trigger、wasm Binding、gpu、oci-pod、isolate の egress/replicas 制約（および wasm-isolate の CPU）を拒否。保存済み旧リビジョンは互換読み込みして unsupported 表示。"
     },
     {
       "id": "M1-22",
@@ -611,14 +631,23 @@
     {
       "id": "M1-26",
       "title": "指定 UI スタック適合（ui-sdk / Adobe Spectrum 2 / TanStack Solid / uPlot / solid-flow+elkjs）",
-      "status": "partial",
-      "summary": "SolidJS v2、CSS Modules、ConnectRPC、CodeMirror 6 は採用済みだが、ui-sdk、Spectrum 2、TanStack Solid 群、uPlot、solid-flow+elkjs は未導入で自作 UI/ルーティング/SVG で代替している。",
+      "status": "implemented",
+      "summary": "SolidJS v2、CSS Modules、ConnectRPC、CodeMirror 6 に加え、ui-sdk（@ui-sdk/core + @ui-sdk/solid beta）、Adobe Spectrum 2 トークン CSS、TanStack Solid 群（alpha/rc 含む、Solid 2 非互換パッケージは core + 薄いアダプタ）、uPlot（@dschz/solid-uplot）を採用。solid-flow/elkjs は M2 予定。",
       "files": [
         "apps/web/src/components/ui.tsx",
+        "apps/web/src/components/cpu-history-chart.tsx",
         "apps/web/src/global.css",
+        "apps/web/src/index.tsx",
         "apps/web/src/_routing.ts",
         "apps/web/src/_metrics.ts",
-        "apps/web/src/screens/overview-page.tsx"
+        "apps/web/src/_table-core.ts",
+        "apps/web/src/_table.ts",
+        "apps/web/src/_form.ts",
+        "apps/web/src/_pacer.ts",
+        "apps/web/src/_db.ts",
+        "apps/web/src/_virtual.ts",
+        "apps/web/src/screens/overview-page.tsx",
+        "apps/web/src/screens/shell.tsx"
       ],
       "tests": [
         "apps/web/tests/ui.test.tsx",
@@ -630,20 +659,20 @@
       ],
       "evidence": ["mise run test", "docs/tech_stack.md"],
       "release_blocking": true,
-      "approval_required": true,
-      "notes": "部分実装・承認待ち: docs/tech_stack.md の指定 UI ライブラリ群が未導入で、独自実装に置換されている。tests/browser/shell.spec.ts・overview.spec.ts は実ブラウザー描画・レイアウト回帰を保護するが、指定 UI スタック採用の未達・承認待ちは変わらない。採用実装または tech_stack の正式改訂（ユーザー承認）が必要。"
+      "approval_required": false,
+      "notes": "D-5 承認済み・実装済み（REQ-09 多視点監査 PASS・race 全緑・e2e 210/212〔CDP 制約 2 skip〕）: @ui-sdk/core と @ui-sdk/solid 0.1.0-beta.26 を採用しコンポーネントを移行。Adobe Spectrum 2 は公式 Solid コンポーネントが存在しないため @spectrum-css/tokens 16.0.2 のトークン CSS と @ui-sdk/solid beta コンポーネントで構築。TanStack は solid-router/solid-query/solid-virtual/solid-hotkeys/solid-store/solid-devtools を直接採用し、Solid 2 非互換の solid-table/solid-form/solid-pacer/solid-db（issue #2342）は @tanstack/table-core / form-core / pacer / db の core パッケージと薄いアダプタ（_table*.ts / _form.ts / _pacer.ts / _db.ts）で吸収。uPlot は @dschz/solid-uplot 1.4.1 + uplot 1.6.32 を採用。@dschz/solid-flow + elkjs は M2 へ繰り越し。"
     },
     {
       "id": "M1-27",
-      "title": "HTTP ルーターの chi 採用",
-      "status": "blocked",
-      "summary": "docs/tech_stack.md は net/http + chi を指定するが、実装は http.NewServeMux と独自 gateway ミドルウェアを使用し、chi 依存は存在しない。",
+      "title": "HTTP ルーター（net/http + ServeMux 正式採用・chi 不採用）",
+      "status": "implemented",
+      "summary": "D-6 承認済み: 標準 net/http と http.NewServeMux（internal/control/http.go）＋独自 gateway ミドルウェアを正式採用し、github.com/go-chi/chi/v5 は採用しない。",
       "files": ["internal/control/http.go", "internal/gateway/gateway.go"],
       "tests": ["internal/control/frontdoor_test.go", "internal/gateway/hardening_test.go"],
       "evidence": ["mise run test", "docs/tech_stack.md"],
       "release_blocking": true,
-      "approval_required": true,
-      "notes": "ブロック・承認待ち: chi を導入して移行するか、docs/tech_stack.md を改訂して net/http + ServeMux を正式採用するかのユーザー判断が必要。"
+      "approval_required": false,
+      "notes": "D-6 承認済み・実装済み: chi は不採用とし、net/http + ServeMux を正式採用。k8s.io/client-go の list/get ポーリングも D-6 で許容。docs/tech_stack.md と docs/stack-status.json に反映済み。"
     }
   ]
 }
