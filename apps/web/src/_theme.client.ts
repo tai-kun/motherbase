@@ -23,16 +23,82 @@ const themeState = createAtom<ThemeState>({
   systemDark: false,
 });
 
+function normalizePreference(value: unknown): ThemePreference {
+  return value === "light" || value === "dark" || value === "system" ? value : "system";
+}
+
+function isThemePreferenceValue(value: unknown): value is ThemePreference {
+  return value === "light" || value === "dark" || value === "system";
+}
+
+function isPersistedThemePayload(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  return Object.values(value).every((entry) => {
+    if (!isStoredThemeEntry(entry) || typeof entry.versionKey !== "string") {
+      return false;
+    }
+    if (!isThemeRowData(entry.data)) {
+      return false;
+    }
+
+    return entry.data.id === "preference" && isThemePreferenceValue(entry.data.preference);
+  });
+}
+
+function isStoredThemeEntry(
+  entry: unknown,
+): entry is { readonly data: unknown; readonly versionKey: unknown } {
+  return typeof entry === "object" && entry !== null && "versionKey" in entry && "data" in entry;
+}
+
+function isThemeRowData(
+  data: unknown,
+): data is { readonly id: unknown; readonly preference: unknown } {
+  return typeof data === "object" && data !== null && "id" in data && "preference" in data;
+}
+
+function isPersistedThemeJson(raw: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+
+  return isPersistedThemePayload(parsed);
+}
+
+function discardPersistedTheme(reason: string): void {
+  window.localStorage.removeItem(THEME_STORAGE_KEY);
+  // 破損したテーマ設定を黙認せず、復旧したことを開発者へ可視化するための警告ログです。
+  // oxlint-disable-next-line eslint/no-console
+  console.warn(
+    `[theme] localStorage の "${THEME_STORAGE_KEY}" が不正なため削除しました（${reason}）。テーマ設定を "system" にリセットします`,
+  );
+  setPreferenceState("system");
+}
+
+function recoverPersistedThemeStorage(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+  if (raw === null || isPersistedThemeJson(raw)) {
+    return;
+  }
+  discardPersistedTheme("起動時に破損を検出");
+}
+
+recoverPersistedThemeStorage();
+
 const themeCollection: Collection<ThemePreferenceRow, "preference"> = createCollection(
   localStorageCollectionOptions({
     getKey: (item: ThemePreferenceRow) => item.id,
     storageKey: THEME_STORAGE_KEY,
   }),
 );
-
-function normalizePreference(value: unknown): ThemePreference {
-  return value === "light" || value === "dark" || value === "system" ? value : "system";
-}
 
 function storedPreference(raw: string | null): ThemePreference | null {
   if (raw === null) {
@@ -49,17 +115,26 @@ function storedPreference(raw: string | null): ThemePreference | null {
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
+    if (event.key === null) {
+      setPreferenceState("system");
+      return;
+    }
     if (event.key !== THEME_STORAGE_KEY) {
+      return;
+    }
+    if (event.newValue === null) {
+      setPreferenceState("system");
+      return;
+    }
+    if (!isPersistedThemeJson(event.newValue)) {
+      discardPersistedTheme("storage イベントで破損を検出");
       return;
     }
     const preference = storedPreference(event.newValue);
     if (preference === null) {
       return;
     }
-    if (
-      event.newValue !== null &&
-      window.localStorage.getItem(THEME_STORAGE_KEY) !== event.newValue
-    ) {
+    if (window.localStorage.getItem(THEME_STORAGE_KEY) !== event.newValue) {
       window.localStorage.setItem(THEME_STORAGE_KEY, event.newValue);
     }
     setPreferenceState(preference);
