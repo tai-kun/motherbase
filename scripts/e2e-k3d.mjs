@@ -33,7 +33,7 @@ const POD_WORKLOAD_B_NAME = "e2e-pod-b";
 const POD_WORKLOAD_B_ROUTE = "/e2e-pod-b";
 const CROSS_NAMESPACE_NAME = "motherbase-e2e-crossns";
 const CROSS_NAMESPACE_PROBE_POD = "crossns-probe";
-const INTERNAL_TLS_PORT = 8443;
+const INTERNAL_TLS_SERVICE_PORT = 443;
 const ADMIN_PASSWORD_ENV = "MOTHERBASE_E2E_ADMIN_PASSWORD";
 const DEFAULT_KUBECONFIG_PATH = join(homedir(), ".kube", "config");
 
@@ -1369,8 +1369,8 @@ function verifyCrossNamespaceIsolation(kubeconfigPath, gatewayRoute, gatewayMark
     {
       host: `motherbase-control.${NAMESPACE}.svc.cluster.local`,
       kind: "tcp",
-      name: "crossns->control:8443 tcp",
-      port: INTERNAL_TLS_PORT,
+      name: "crossns->control svc:443->internal-tls tcp",
+      port: INTERNAL_TLS_SERVICE_PORT,
     },
   ];
   const meshResults = runNodeProbes(
@@ -1593,13 +1593,13 @@ function verifyInternalTlsServing(kubeconfigPath) {
     {
       host: "motherbase-control",
       kind: "tls",
-      name: "isolate-runner->control:8443 tls",
-      port: INTERNAL_TLS_PORT,
+      name: "isolate-runner->control svc:443->8443 tls",
+      port: INTERNAL_TLS_SERVICE_PORT,
     },
   ]);
   if (results[0]?.outcome !== "connected") {
     throw new Error(
-      `internal TLS port ${INTERNAL_TLS_PORT} on control did not complete a TLS handshake from isolate-runner: ${JSON.stringify(results[0])}`,
+      `internal TLS port ${INTERNAL_TLS_SERVICE_PORT} on the control Service did not complete a TLS handshake from isolate-runner: ${JSON.stringify(results[0])}`,
     );
   }
   console.log(`e2e: M1-07 internal TLS serving observed: ${JSON.stringify(results[0])}`);
