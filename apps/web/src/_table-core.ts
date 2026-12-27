@@ -14,7 +14,7 @@ import type {
 import { tableFeatures, constructTable, createColumnHelper } from "@tanstack/table-core";
 // @tanstack/solid-table 9.3.8 imports the removed solid-js/web subpath; Solid 2 exposes these helpers from @solidjs/web instead.
 import type { TableAtomOptions, TableReactivityBindings } from "@tanstack/table-core/reactivity";
-import { untrack, createMemo } from "solid-js";
+import { deep, untrack, createMemo } from "solid-js";
 
 export { tableFeatures, createColumnHelper };
 export type { Cell, Table, Header, RowData, CellData, ColumnDef, TableOptions, TableFeatures };
@@ -146,8 +146,10 @@ export function createTable<TFeatures extends TableFeatures, TData extends RowDa
   let current: TableInstance<TFeatures, TData> | undefined;
   const trackedValues = createMemo(
     () => {
-      const values = optionKeys.map(
-        (key) => (tableOptions as unknown as Record<string, unknown>)[key],
+      // Solid store proxies keep a stable identity across in-place reconciliation,
+      // so deep() both subscribes to record changes and hands the table a snapshot.
+      const values = optionKeys.map((key) =>
+        deep((tableOptions as unknown as Record<string, unknown>)[key]),
       );
       const snapshot: Record<string, unknown> = {};
       for (const [index, key] of optionKeys.entries()) {
