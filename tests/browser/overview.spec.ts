@@ -21,6 +21,10 @@ function overviewScreenshotMasks(page: Page): Locator[] {
   return [hostMeta, hostGrid, configRows.nth(1), configRows.nth(3)];
 }
 
+function isCanvas(element: Element): element is HTMLCanvasElement {
+  return element.tagName === "CANVAS";
+}
+
 function sampleCount(text: string | null): number {
   const match = /直近 (\d+) サンプル/u.exec(text ?? "");
 
@@ -127,10 +131,34 @@ test("overview transitions from loading to host metrics, workloads, and config",
   const sparkBox = await sparkline.boundingBox();
   expect(sparkBox?.width ?? 0).toBeGreaterThan(100);
   expect(sparkBox?.height ?? 0).toBeGreaterThan(30);
-  const sparkLine = sparkline.locator("polyline");
-  await expect(sparkLine).toHaveAttribute("points", /^\d+\.\d,\d+\.\d( \d+\.\d,\d+\.\d)+$/u);
-  const stroke = await sparkLine.evaluate((element) => getComputedStyle(element).stroke);
-  expect(stroke).not.toBe("none");
+  const sparkCanvas = sparkline.locator("canvas").first();
+  await expect(sparkCanvas).toBeVisible();
+  const chart = await sparkCanvas.evaluate((element) => {
+    if (!isCanvas(element)) {
+      throw new Error("CPU history chart did not render a canvas element");
+    }
+    const context = element.getContext("2d");
+    if (context === null) {
+      throw new Error("canvas 2d context unavailable");
+    }
+    const { width, height } = element;
+    const { data } = context.getImageData(0, 0, width, height);
+    let opaque = 0;
+    for (let index = 3; index < data.length; index += 4) {
+      if (data[index] !== 0) {
+        opaque += 1;
+      }
+    }
+
+    return {
+      width,
+      height,
+      opaque,
+    };
+  });
+  expect(chart.width).toBeGreaterThan(100);
+  expect(chart.height).toBeGreaterThan(30);
+  expect(chart.opaque, "CPU history canvas must paint plotted samples").toBeGreaterThan(0);
   await expect(hostSection.getByText(/^直近 \d+ サンプル$/u)).toBeVisible();
 
   await expect(workloadsCard).toContainText("状態別の件数と配備状況");
@@ -156,7 +184,7 @@ test("overview transitions from loading to host metrics, workloads, and config",
     name: "すべて更新",
     exact: true,
   });
-  await expectModuleClass(refresh, /buttonPrimary/u);
+  await expectModuleClass(refresh, /_primary_/u);
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
   await expectNoHOverflow(page);
 

@@ -67,7 +67,7 @@ test("admin token creation shows one-time secret, copies, closes, and stays abse
     name: "トークンを作成",
     exact: true,
   });
-  await expectModuleClass(createButton, /buttonPrimary/u);
+  await expectModuleClass(createButton, /_primary_/u);
   await expectContrast(createButton, 4.5);
 
   // Act
@@ -107,7 +107,7 @@ test("admin token creation shows one-time secret, copies, closes, and stays abse
   });
   await expect(revokeButton).toBeVisible();
   await expectContrast(revokeButton, 4.5);
-  await expectModuleClass(revokeButton, /buttonDanger/u);
+  await expectModuleClass(revokeButton, /_danger_/u);
 
   const copyButton = panel.getByRole("button", {
     name: "シークレットをコピー",
@@ -189,7 +189,7 @@ test("revoke modal traps focus, closes on Escape, and persists revocation", asyn
     exact: true,
   });
   await expectContrast(revokeButton, 4.5);
-  await expectModuleClass(revokeButton, /buttonDanger/u);
+  await expectModuleClass(revokeButton, /_danger_/u);
 
   // Act
   await revokeButton.click();

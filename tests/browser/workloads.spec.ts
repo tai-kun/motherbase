@@ -236,6 +236,22 @@ test("renders workload table, detail, artifacts, missing artifact, and upload va
   await expect(ghostRow).toContainText(
     "no active artifact; upload an artifact and push configuration with artifact_digests",
   );
+
+  // Assert: data-table row click selects the row and updates aria-selected.
+  await expect(uiRow).toHaveAttribute("aria-selected", "true");
+  await expect(ghostRow).toHaveAttribute("aria-selected", "false");
+  await ghostRow.click();
+  await expect(ghostRow).toHaveAttribute("aria-selected", "true");
+  await expect(uiRow).toHaveAttribute("aria-selected", "false");
+  await expect(
+    detail.getByRole("heading", {
+      name: "ghost",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await uiRow.click();
+  await expect(uiRow).toHaveAttribute("aria-selected", "true");
+  await expect(ghostRow).toHaveAttribute("aria-selected", "false");
   await page
     .getByRole("button", {
       name: "ghost",
@@ -256,7 +272,7 @@ test("renders workload table, detail, artifacts, missing artifact, and upload va
     exact: true,
   });
   await expect(rollbackButton).toBeDisabled();
-  await expectModuleClass(rollbackButton, /buttonDanger/u);
+  await expectModuleClass(rollbackButton, /_danger_/u);
   await expect(
     artifacts.getByRole("heading", {
       name: "成果物がまだありません",
@@ -379,7 +395,7 @@ test("uploads pending artifact, activates it, and rolls back via modal", async (
     exact: true,
   });
   await expect(activateButton).toBeVisible();
-  await expectModuleClass(activateButton, /buttonPrimary/u);
+  await expectModuleClass(activateButton, /_primary_/u);
   await expectContrast(activateButton, 4.5);
 
   await expect(artifactRows).toHaveCount(2);
@@ -421,7 +437,7 @@ test("uploads pending artifact, activates it, and rolls back via modal", async (
     name: "ロールバック…",
     exact: true,
   });
-  await expectModuleClass(rollbackButton, /buttonDanger/u);
+  await expectModuleClass(rollbackButton, /_danger_/u);
   await rollbackButton.click();
   let dialog = await expectOpenModal(page, "ロールバックの確認");
   await expectBackgroundInert(dialog);
@@ -457,7 +473,7 @@ test("uploads pending artifact, activates it, and rolls back via modal", async (
     name: "ロールバックを実行",
     exact: true,
   });
-  await expectModuleClass(confirmRollback, /buttonDanger/u);
+  await expectModuleClass(confirmRollback, /_danger_/u);
   await expectContrast(confirmRollback, 4.5);
   await confirmRollback.click();
   await expect(dialog).toHaveCount(0);

@@ -58,7 +58,7 @@ test("seeded passkey config renders registration form and WebAuthn guidance", as
   });
   await expect(registerButton).toBeVisible();
   await expect(registerButton).toBeEnabled();
-  await expectModuleClass(registerButton, /buttonPrimary/u);
+  await expectModuleClass(registerButton, /_primary_/u);
   await expectContrast(registerButton, 4.5);
 
   const infoBanner = page.locator('[role="status"]');

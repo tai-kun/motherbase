@@ -452,6 +452,6 @@ test("S3 upload-switch race keeps the new bucket usable and persists the object"
       name: "アップロード",
       exact: true,
     }),
-    /buttonPrimary/u,
+    /_primary_/u,
   );
 });

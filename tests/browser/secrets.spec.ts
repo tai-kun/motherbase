@@ -77,16 +77,17 @@ test("shows empty secrets state and secure form hints", async ({ page, fresh: ha
   await expect(list).toContainText("0 件");
   const nameInput = page.locator("#secret-name");
   await expect(nameInput).toHaveAttribute("pattern", "[A-Z_][A-Z0-9_]*");
-  await expect(
-    page.getByText("大文字英字・数字・アンダースコア（先頭は英字または _）", { exact: true }),
-  ).toBeVisible();
+  await expect(nameInput).toHaveAttribute(
+    "title",
+    "大文字英字・数字・アンダースコア（先頭は英字または _）",
+  );
   await expect(page.locator("#secret-value")).toHaveAttribute("type", "password");
   const saveButton = page.getByRole("button", {
     name: "保存する",
     exact: true,
   });
   await expect(saveButton).toBeVisible();
-  await expectModuleClass(saveButton, /buttonPrimary/u);
+  await expectModuleClass(saveButton, /_primary_/u);
   await expectContrast(saveButton, 4.5);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -127,9 +128,10 @@ test("creates, hides, reloads, rotates, rejects lowercase names, and deletes sec
   const valueInput = page.locator("#secret-value");
   await expect(nameInput).toHaveAttribute("pattern", "[A-Z_][A-Z0-9_]*");
   await expect(valueInput).toHaveAttribute("type", "password");
-  await expect(
-    page.getByText("大文字英字・数字・アンダースコア（先頭は英字または _）", { exact: true }),
-  ).toBeVisible();
+  await expect(nameInput).toHaveAttribute(
+    "title",
+    "大文字英字・数字・アンダースコア（先頭は英字または _）",
+  );
 
   // Act / Assert: create first version
   await nameInput.fill(secretName);
@@ -160,7 +162,7 @@ test("creates, hides, reloads, rotates, rejects lowercase names, and deletes sec
       name: "削除…",
       exact: true,
     }),
-    /buttonDanger/u,
+    /_danger_/u,
   );
   await expectSecretAbsent(page, valueV1);
   expect(setSecretRequests).toBe(1);
@@ -274,7 +276,7 @@ test("creates, hides, reloads, rotates, rejects lowercase names, and deletes sec
     name: "削除する",
     exact: true,
   });
-  await expectModuleClass(confirmDelete, /buttonDanger/u);
+  await expectModuleClass(confirmDelete, /_danger_/u);
   await expectContrast(confirmDelete, 4.5);
   await confirmDelete.click();
   await expect(dialog).toHaveCount(0);

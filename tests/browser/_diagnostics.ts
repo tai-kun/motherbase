@@ -63,7 +63,8 @@ export function createDiagnostics(): Diagnostics {
       }
     });
     page.on("pageerror", (error) => {
-      record("pageerror", `[${pageLabel}] ${error.message}`);
+      const stack = (error.stack ?? "").split("\n").slice(0, 6).join("\n");
+      record("pageerror", `[${pageLabel}] ${error.message}${stack === "" ? "" : `\n${stack}`}`);
     });
     page.on("requestfailed", (request) => {
       const url = request.url();

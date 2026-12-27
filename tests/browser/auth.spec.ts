@@ -98,7 +98,7 @@ test("setup screen renders brand, fields, features, and validation errors", asyn
     name: "管理者を作成",
     exact: true,
   });
-  await expectModuleClass(submit, /buttonPrimary/u);
+  await expectModuleClass(submit, /_primary_/u);
   await expectContrast(submit, 4.5);
 
   if (isChromiumProject(testInfo, "chromium-desktop")) {
@@ -156,7 +156,7 @@ test("setup completes into shell with authenticated session", async ({ page, fre
   await expectRoute(page, "overview");
   const sidebar = page.locator("#app-sidebar");
   await expect(sidebar).toBeAttached();
-  await expect(sidebar.locator('a[href^="#/"]')).toHaveCount(10);
+  await expect(sidebar.locator('a[href^="/#/"]')).toHaveCount(10);
   await expect(sidebar).toContainText(handle.adminUsername);
   await expect(sidebar).toContainText("管理者");
   await expect(sidebar).toContainText("MotherBase M1");

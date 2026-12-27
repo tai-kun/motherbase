@@ -118,11 +118,11 @@ test("sidebar routes update heading, title, hash, aria-current, history, and lay
   }
 
   const sidebar = page.locator("#app-sidebar");
-  const links = sidebar.locator('a[href^="#/"]');
+  const links = sidebar.locator('a[href^="/#/"]');
   await expect(links).toHaveCount(ROUTE_ORDER.length);
   for (const [index, route] of ROUTE_ORDER.entries()) {
     const link = links.nth(index);
-    await expect(link).toHaveAttribute("href", `#/${route}`);
+    await expect(link).toHaveAttribute("href", `/#/${route}`);
     await expect(link).toHaveAccessibleName(ROUTE_LABELS[route]);
   }
 
@@ -148,7 +148,7 @@ test("sidebar routes update heading, title, hash, aria-current, history, and lay
 
   // Act / Assert
   for (const route of ROUTE_ORDER) {
-    const link = page.locator(`#app-sidebar a[href="#/${route}"]`);
+    const link = page.locator(`#app-sidebar a[href="/#/${route}"]`);
     await link.click();
     await expectRoute(page, route);
     await expect(link).toHaveAttribute("aria-current", "page");
@@ -161,7 +161,7 @@ test("sidebar routes update heading, title, hash, aria-current, history, and lay
     window.history.back();
   });
   await expectRoute(page, "tokens");
-  await expect(page.locator('#app-sidebar a[href="#/tokens"]')).toHaveAttribute(
+  await expect(page.locator('#app-sidebar a[href="/#/tokens"]')).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -170,13 +170,13 @@ test("sidebar routes update heading, title, hash, aria-current, history, and lay
     window.history.forward();
   });
   await expectRoute(page, "passkeys");
-  await expect(page.locator('#app-sidebar a[href="#/passkeys"]')).toHaveAttribute(
+  await expect(page.locator('#app-sidebar a[href="/#/passkeys"]')).toHaveAttribute(
     "aria-current",
     "page",
   );
 });
 
-test("hash normalization falls back to overview and rewrites bare or unknown hashes", async ({
+test("bare hashes normalize to overview while unknown hashes show 404 without rewriting", async ({
   page,
   fresh: handle,
 }) => {
@@ -187,14 +187,32 @@ test("hash normalization falls back to overview and rewrites bare or unknown has
   });
   await openSeededShell(page, handle);
 
-  // Act / Assert
+  // Act / Assert: unknown hash renders the 404 screen and keeps the URL untouched.
   await page.evaluate(() => {
     window.location.hash = "#/does-not-exist";
   });
+  await expect(
+    page.getByRole("heading", {
+      name: "ページが見つかりません",
+      exact: true,
+      level: 1,
+    }),
+  ).toBeVisible();
+  await expectTitle(page, "ページが見つかりません - MotherBase");
+  await expectHash(page, "#/does-not-exist");
+  await expect(
+    page.getByText("指定されたページは存在しません（404）。URL を確認してください。"),
+  ).toBeVisible();
+  await expectNoHOverflow(page);
+  await page
+    .getByRole("link", {
+      name: "概要へ戻る",
+      exact: true,
+    })
+    .click();
   await expectRoute(page, "overview");
-  await expectTitle(page, "概要 - MotherBase");
-  await expectHash(page, "#/overview");
 
+  // Act / Assert: bare and root hashes fall back to overview.
   await page.evaluate(() => {
     window.location.hash = "#";
   });
@@ -294,7 +312,7 @@ test("revision chip follows external config push and dark shell controls meet co
   const nextRevision = Number(pushedConfig["revision"] ?? 0);
   expect(nextRevision).toBeGreaterThan(1);
 
-  await page.locator('#app-sidebar a[href="#/config"]').click();
+  await page.locator('#app-sidebar a[href="/#/config"]').click();
   await expectRoute(page, "config");
   await expect(chip).toHaveText(`設定 Rev. #${nextRevision.toString()}`);
   await expect(page.locator("#main-content")).toContainText(
@@ -304,7 +322,29 @@ test("revision chip follows external config push and dark shell controls meet co
 
   // Assert
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(29, 29, 29)");
+  const darkBackground = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--color-bg)";
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+
+    return value;
+  });
+  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/u.exec(darkBackground);
+  expect(
+    channels,
+    `dark theme --color-bg must resolve to an opaque rgb color, got ${JSON.stringify(darkBackground)}`,
+  ).not.toBeNull();
+  if (channels !== null) {
+    const [, red = "255", green = "255", blue = "255"] = channels;
+    const maxChannel = Math.max(Number(red), Number(green), Number(blue));
+    expect(
+      maxChannel,
+      `dark theme --color-bg must be a dark token color, got ${darkBackground}`,
+    ).toBeLessThan(100);
+  }
+  await expect(page.locator("body")).toHaveCSS("background-color", darkBackground);
   await gotoRoute(page, "overview");
   const activeLink = page.locator('#app-sidebar a[aria-current="page"]');
   await expect(activeLink).toBeVisible();
@@ -315,7 +355,7 @@ test("revision chip follows external config push and dark shell controls meet co
     exact: true,
   });
   await expectSettledContrast(refresh, 4.5);
-  await expectModuleClass(refresh, /buttonPrimary/u);
+  await expectModuleClass(refresh, /_primary_/u);
 
   const summary = page.locator('summary[aria-label="ユーザーメニュー"]');
   await summary.click();
@@ -325,7 +365,7 @@ test("revision chip follows external config push and dark shell controls meet co
   });
   await expect(logout).toBeVisible();
   await expectSettledContrast(logout, 4.5);
-  await expectModuleClass(logout, /buttonDanger/u);
+  await expectModuleClass(logout, /_danger_/u);
 });
 
 test("mobile sidebar stays inert until opened and closes via Escape, backdrop, navigation, and resize", async ({
@@ -379,7 +419,7 @@ test("mobile sidebar stays inert until opened and closes via Escape, backdrop, n
     );
     expect(insideSidebar).toBe(false);
   }
-  const programmaticFocus = await sidebar.locator('a[href="#/logs"]').evaluate((element) => {
+  const programmaticFocus = await sidebar.locator('a[href="/#/logs"]').evaluate((element) => {
     element.focus();
 
     return document.activeElement === element;
@@ -440,7 +480,7 @@ test("mobile sidebar stays inert until opened and closes via Escape, backdrop, n
   await expect(menuButton).toHaveAccessibleName("ナビゲーションを開く");
 
   await menuButton.click();
-  await sidebar.locator('a[href="#/logs"]').click();
+  await sidebar.locator('a[href="/#/logs"]').click();
   await expectRoute(page, "logs");
   await expect(sidebar).toBeHidden();
   expect(await sidebar.evaluate((element) => element.hasAttribute("inert"))).toBe(true);
