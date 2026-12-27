@@ -226,6 +226,7 @@ export function initSpectrumTheme(): void {
   for (const className of SPECTRUM_BASE_CLASSES) {
     root.classList.add(className);
   }
+  recoverPersistedThemeStorage();
   if (window.localStorage.getItem(THEME_STORAGE_KEY) === null) {
     setPreferenceState("system");
   }

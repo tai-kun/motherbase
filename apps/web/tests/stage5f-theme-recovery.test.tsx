@@ -140,6 +140,42 @@ void describe("Stage 5f: テーマ storage の異常系からの復旧", () => {
     expect(warn).toHaveBeenCalled();
   });
 
+  test("再初期化でも破損した JSON を検出して system に復旧する", async () => {
+    // Arrange
+    const theme = await loadFreshThemeClient();
+    theme.initSpectrumTheme();
+    theme.setThemePreference("dark");
+    window.localStorage.setItem(THEME_STORAGE_KEY, '{"preference":');
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    // Act
+    theme.initSpectrumTheme();
+
+    // Assert
+    expect(theme.getThemePreference()).toBe("system");
+    expect(document.documentElement.className).toContain("spectrum--light");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(warn.mock.calls.some((call) => call.join(" ").includes(THEME_STORAGE_KEY))).toBe(true);
+  });
+
+  test("再初期化でも JSON として妥当な不正テーマ値を検出して system に復旧する", async () => {
+    // Arrange
+    const theme = await loadFreshThemeClient();
+    theme.initSpectrumTheme();
+    theme.setThemePreference("dark");
+    window.localStorage.setItem(THEME_STORAGE_KEY, persistedWrapper("blue"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    // Act
+    theme.initSpectrumTheme();
+
+    // Assert
+    expect(theme.getThemePreference()).toBe("system");
+    expect(document.documentElement.className).not.toContain("spectrum--dark");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(warn.mock.calls.some((call) => call.join(" ").includes(THEME_STORAGE_KEY))).toBe(true);
+  });
+
   test("storage イベントで正常な値を受信した場合は従来どおり同期される", async () => {
     // Arrange
     const theme = await loadFreshThemeClient();
