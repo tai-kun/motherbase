@@ -1,7 +1,7 @@
 import type { MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
 import { useQuery } from "@tanstack/solid-query";
-import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
+import { For, Show, onFlush, createMemo, createEffect, createSignal } from "solid-js";
 
 import { describeError } from "../_errors.js";
 import {
@@ -115,14 +115,18 @@ export function OverviewPage(props: OverviewPageProps): JSX.Element {
   const configError = () => (configQuery.isError ? describeError(configQuery.error) : null);
   const configLoading = () => configQuery.isPending;
 
-  const handleRefresh = async (): Promise<void> => {
-    setRefreshing(true);
-    await Promise.allSettled([
+  const handleRefresh = (): void => {
+    // Keep this write out of the refetch transition hold started in the same frame.
+    onFlush(() => {
+      setRefreshing(true);
+    });
+    void Promise.allSettled([
       metricsQuery.refetch(),
       workloadsQuery.refetch(),
       configQuery.refetch(),
-    ]);
-    setRefreshing(false);
+    ]).then(() => {
+      setRefreshing(false);
+    });
   };
 
   const cpuPercent = createMemo(() => metrics()?.cpuPercent ?? 0);
