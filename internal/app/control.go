@@ -53,6 +53,7 @@ type ControlOptions struct {
 	Listen           string
 	ControlURL       string
 	PublicURL        string
+	WorkloadURL      string
 	IsolateRunnerURL string
 	Namespace        string
 	Image            string
@@ -99,6 +100,7 @@ func bindControlFlags(fs *flag.FlagSet, opts *ControlOptions, getenv func(string
 	fs.StringVar(&opts.Listen, "listen", envOr(getenv, "MOTHERBASE_LISTEN", defaultControlListen), "listen address (env MOTHERBASE_LISTEN)")
 	fs.StringVar(&opts.ControlURL, "control-url", envOr(getenv, "MOTHERBASE_CONTROL_URL", ""), "internal control URL (env MOTHERBASE_CONTROL_URL)")
 	fs.StringVar(&opts.PublicURL, "public-url", envOr(getenv, "MOTHERBASE_PUBLIC_URL", ""), "public base URL (env MOTHERBASE_PUBLIC_URL)")
+	fs.StringVar(&opts.WorkloadURL, "workload-url", envOr(getenv, "MOTHERBASE_WORKLOAD_URL", ""), "public workload base URL for signed URLs (env MOTHERBASE_WORKLOAD_URL)")
 	fs.StringVar(&opts.IsolateRunnerURL, "isolate-runner-url", envOr(getenv, "MOTHERBASE_ISOLATE_RUNNER_URL", ""), "isolate runner URL (env MOTHERBASE_ISOLATE_RUNNER_URL)")
 	fs.StringVar(&opts.Namespace, "namespace", envOr(getenv, "MOTHERBASE_NAMESPACE", defaultControlNamespace), "Kubernetes namespace (env MOTHERBASE_NAMESPACE)")
 	fs.StringVar(&opts.Image, "image", envOr(getenv, "MOTHERBASE_IMAGE", defaultControlImage), "workload container image (env MOTHERBASE_IMAGE)")
@@ -166,6 +168,20 @@ func finishControlOptions(opts *ControlOptions, getenv func(string) string) (Con
 		return ControlOptions{}, err
 	}
 	opts.PublicURL = normalizedPublicURL
+
+	workloadURL := strings.TrimSpace(opts.WorkloadURL)
+	if workloadURL != "" {
+		normalizedWorkloadURL, workloadErr := validateHTTPURL(workloadURL, "workload-url")
+		if workloadErr != nil {
+			return ControlOptions{}, workloadErr
+		}
+		parsedWorkloadURL, parseErr := url.Parse(normalizedWorkloadURL)
+		if parseErr != nil || (parsedWorkloadURL.Path != "" && parsedWorkloadURL.Path != "/") || parsedWorkloadURL.RawQuery != "" || parsedWorkloadURL.Fragment != "" {
+			return ControlOptions{}, errors.New("workload-url must not include a path, query, or fragment")
+		}
+		workloadURL = normalizedWorkloadURL
+	}
+	opts.WorkloadURL = workloadURL
 
 	runnerURL := strings.TrimSpace(opts.IsolateRunnerURL)
 	if runnerURL == "" {
@@ -255,6 +271,7 @@ func RunControl(ctx context.Context, opts ControlOptions) error {
 		SecureCookies:    secureCookies,
 		ControlPlaneURL:  opts.ControlURL,
 		PublicBaseURL:    opts.PublicURL,
+		WorkloadBaseURL:  opts.WorkloadURL,
 		IsolateRunnerURL: opts.IsolateRunnerURL,
 		Namespace:        opts.Namespace,
 		Image:            opts.Image,

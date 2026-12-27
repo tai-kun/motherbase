@@ -597,6 +597,7 @@ func controlDeploymentDoc(opts *Options) map[string]any {
 			envValue("MOTHERBASE_NAMESPACE", opts.Namespace),
 			envValue("MOTHERBASE_IMAGE", opts.Image),
 			envValue("MOTHERBASE_PUBLIC_URL", controlPublicURL(opts)),
+			envValue("MOTHERBASE_WORKLOAD_URL", workloadURL(opts)),
 			envValue(hostProcEnvName, hostProcMountPath),
 			envValue("TMPDIR", "/tmp"),
 			envValue(internalTLSListenEnv, fmt.Sprintf(":%d", internalTLSListenPort)),
