@@ -1,7 +1,19 @@
 import type { LogEntry, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
+import { createHotkey } from "@tanstack/solid-hotkeys";
+import type { Debouncer } from "@tanstack/solid-pacer/debouncer";
 import { useQuery } from "@tanstack/solid-query";
-import { For, Show, untrack, onSettled, createMemo, createEffect, createSignal } from "solid-js";
+import type { VirtualItem } from "@tanstack/solid-virtual";
+import {
+  For,
+  Show,
+  flush,
+  untrack,
+  onSettled,
+  createMemo,
+  createEffect,
+  createSignal,
+} from "solid-js";
 
 import { describeError } from "../_errors.js";
 import { formatTimestamp } from "../_format.js";
@@ -16,6 +28,7 @@ import {
   LogStreamManager,
 } from "../_log-buffer.js";
 import type { LiveMode, LogStreamStatus } from "../_log-buffer.js";
+import { createDebouncedSignal } from "../_pacer.js";
 import {
   queryDataOrNull,
   LOGS_HISTORY_LIMIT,
@@ -23,6 +36,7 @@ import {
   logsHistoryQueryOptions,
 } from "../_queries.js";
 import type { LogsHistoryFilters } from "../_queries.js";
+import { measureElement, createVirtualizer, observeElementRect } from "../_virtual.js";
 import {
   Badge,
   Input,
@@ -39,6 +53,9 @@ import styles from "./logs-page.module.css";
 export interface LogsPageProps {
   readonly clients: MotherbaseClients;
 }
+
+const LOG_ROW_ESTIMATE_SIZE = 84;
+const LOG_LIST_VIEWPORT_HEIGHT = 560;
 
 const LEVEL_FILTER_OPTIONS = [
   {
@@ -88,6 +105,13 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
   const [workloadInput, setWorkloadInput] = createSignal("");
   const [levelInput, setLevelInput] = createSignal("");
   const [queryInput, setQueryInput] = createSignal("");
+  const [debouncedQuery, setDebouncedQuery, queryDebouncer]: readonly [
+    () => string,
+    (value: string) => void,
+    Debouncer<(value: string) => void>,
+  ] = createDebouncedSignal("", {
+    wait: 250,
+  });
 
   const [appliedWorkload, setAppliedWorkload] = createSignal("");
   const [appliedLevel, setAppliedLevel] = createSignal("");
@@ -212,10 +236,22 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
     },
   );
 
+  const applyQueryInput = (value: string): void => {
+    setQueryInput(value);
+    setDebouncedQuery(value);
+  };
+
+  const readDebouncedQuery = (): string => {
+    queryDebouncer.flush();
+    flush();
+
+    return debouncedQuery().trim();
+  };
+
   const loadHistory = async (): Promise<void> => {
     const workload = workloadInput();
     const level = levelInput();
-    const query = queryInput().trim();
+    const query = readDebouncedQuery();
     const token = historyRequestSeq() + 1;
     setPendingHistoryFilters({
       level,
@@ -274,7 +310,7 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
     try {
       const workload = workloadInput();
       const level = levelInput();
-      const query = queryInput().trim();
+      const query = readDebouncedQuery();
       const changed =
         workload !== appliedWorkload() || level !== appliedLevel() || query !== appliedQuery();
       if (changed) {
@@ -304,6 +340,44 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
 
     return entries().filter((entry) => matchesLogQuery(entry, query));
   });
+
+  const [logListElement, setLogListElement] = createSignal<HTMLOListElement | null>(null);
+  const virtualizer = createVirtualizer<HTMLOListElement, HTMLLIElement, string>({
+    get count() {
+      return visibleEntries().length;
+    },
+    getScrollElement: () => logListElement(),
+    estimateSize: () => LOG_ROW_ESTIMATE_SIZE,
+    overscan: 8,
+    getItemKey: (index) => visibleEntries()[index]?.id.toString() ?? index.toString(),
+    observeElementRect: (instance, callback) =>
+      observeElementRect(instance, (rect) =>
+        callback(
+          rect.height > 0
+            ? rect
+            : {
+                ...rect,
+                height: LOG_LIST_VIEWPORT_HEIGHT,
+              },
+        ),
+      ),
+    measureElement: (element, entry, instance) => {
+      const size = measureElement(element, entry, instance);
+
+      return size > 0 ? size : LOG_ROW_ESTIMATE_SIZE;
+    },
+  });
+
+  createHotkey(
+    "/",
+    () => {
+      document.getElementById("log-query")?.focus();
+    },
+    {
+      target: window,
+      ignoreInputs: true,
+    },
+  );
 
   const statusInfo = createMemo(() => liveStatusLabel(liveMode(), streamStatus()));
 
@@ -372,7 +446,8 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
               label="検索クエリ"
               value={queryInput()}
               placeholder="メッセージや属性を検索"
-              onValueChange={setQueryInput}
+              onValueChange={applyQueryInput}
+              aria-keyshortcuts="/"
             />
             <div class={styles["actions"]}>
               <Button disabled={historyLoading()} onClick={() => handleApplyFilters()}>
@@ -454,44 +529,67 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
             </div>
           </Show>
           <Show when={visibleEntries().length > 0}>
-            <ol class={styles["logList"]}>
-              <For each={visibleEntries()}>
-                {(entry) => {
-                  const entryId = entry.id.toString();
-                  const attrs = formatAttrsJson(entry.attrsJson);
-                  const levelInfo = logLevelInfo(entry.level);
-                  const isExpanded = () => expandedIds().has(entryId);
+            <ol
+              ref={setLogListElement}
+              class={styles["logList"]}
+              style={{ height: `${virtualizer.getTotalSize()}px` }}
+            >
+              <For each={virtualizer.getVirtualItems()}>
+                {(virtualRow: VirtualItem<string>) => {
+                  const entry = () => visibleEntries()[virtualRow.index];
 
                   return (
-                    <li class={styles["logRow"]}>
-                      <div class={styles["logMeta"]}>
-                        <time class={styles["logTime"]} datetime={entry.timestamp}>
-                          {formatTimestamp(entry.timestamp)}
-                        </time>
-                        <Badge tone={levelInfo.tone}>{levelInfo.label}</Badge>
-                        <span class={styles["logTag"]} title="ワークロード">
-                          {entry.workload || "—"}
-                        </span>
-                        <span class={styles["logTag"]} title="ソース">
-                          {entry.source || "—"}
-                        </span>
-                        <span class={styles["logId"]}>#{entryId}</span>
-                        <Show when={attrs !== ""}>
-                          <Button
-                            class={styles["attrsToggle"]}
-                            variant="plain"
-                            onClick={() => toggleAttrs(entryId)}
-                            aria-expanded={isExpanded() ? "true" : "false"}
+                    <Show when={entry()}>
+                      {(current) => {
+                        const entryId = () => current().id.toString();
+                        const attrs = () => formatAttrsJson(current().attrsJson);
+                        const levelInfo = () => logLevelInfo(current().level);
+                        const isExpanded = () => expandedIds().has(entryId());
+
+                        return (
+                          <li
+                            ref={(node) => virtualizer.measureElement(node)}
+                            class={styles["logRow"]}
+                            style={{
+                              top: "0",
+                              left: "0",
+                              width: "100%",
+                              position: "absolute",
+                              transform: `translateY(${virtualRow.start}px)`,
+                            }}
+                            data-index={virtualRow.index}
                           >
-                            {isExpanded() ? "属性を隠す" : "属性を表示"}
-                          </Button>
-                        </Show>
-                      </div>
-                      <p class={styles["logMessage"]}>{entry.message}</p>
-                      <Show when={attrs !== "" && isExpanded()}>
-                        <pre class={styles["attrs"]}>{attrs}</pre>
-                      </Show>
-                    </li>
+                            <div class={styles["logMeta"]}>
+                              <time class={styles["logTime"]} datetime={current().timestamp}>
+                                {formatTimestamp(current().timestamp)}
+                              </time>
+                              <Badge tone={levelInfo().tone}>{levelInfo().label}</Badge>
+                              <span class={styles["logTag"]} title="ワークロード">
+                                {current().workload || "—"}
+                              </span>
+                              <span class={styles["logTag"]} title="ソース">
+                                {current().source || "—"}
+                              </span>
+                              <span class={styles["logId"]}>#{entryId()}</span>
+                              <Show when={attrs() !== ""}>
+                                <Button
+                                  class={styles["attrsToggle"]}
+                                  variant="plain"
+                                  onClick={() => toggleAttrs(entryId())}
+                                  aria-expanded={isExpanded() ? "true" : "false"}
+                                >
+                                  {isExpanded() ? "属性を隠す" : "属性を表示"}
+                                </Button>
+                              </Show>
+                            </div>
+                            <p class={styles["logMessage"]}>{current().message}</p>
+                            <Show when={attrs() !== "" && isExpanded()}>
+                              <pre class={styles["attrs"]}>{attrs()}</pre>
+                            </Show>
+                          </li>
+                        );
+                      }}
+                    </Show>
                   );
                 }}
               </For>

@@ -17,3 +17,9 @@ if (root === null) {
 
 initSpectrumTheme();
 render(() => <App />, root);
+
+if (import.meta.env.DEV && import.meta.env.MODE !== "test") {
+  void import("./_devtools.client.js").then(({ mountDevtools }) => {
+    mountDevtools();
+  });
+}

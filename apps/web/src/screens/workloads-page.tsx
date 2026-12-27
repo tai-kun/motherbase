@@ -1,6 +1,7 @@
-import type { ConfigRevision, MotherbaseClients } from "@motherbase/api";
+import type { Artifact, ConfigRevision, WorkloadStatus, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import type { ColumnDef } from "@tanstack/solid-table";
 import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { validateArtifactUpload, resolveArtifactMediaType } from "../_artifacts.js";
@@ -15,6 +16,13 @@ import {
   artifactsQueryOptions,
   workloadsQueryOptions,
 } from "../_queries.js";
+import {
+  renderCell,
+  createTable,
+  renderHeader,
+  tableFeatures,
+  createColumnHelper,
+} from "../_table.js";
 import { formatReplicas, workloadStatusLabel, rollbackGenerationOptions } from "../_workloads.js";
 import {
   Badge,
@@ -51,6 +59,40 @@ interface PendingActivation {
 interface ActivationError {
   readonly workload: string;
   readonly message: string;
+}
+
+const workloadTableFeatures = tableFeatures({});
+const workloadColumnHelper = createColumnHelper<typeof workloadTableFeatures, WorkloadStatus>();
+const artifactColumnHelper = createColumnHelper<typeof workloadTableFeatures, Artifact>();
+
+function workloadCellClass(columnId: string): string | undefined {
+  if (columnId === "activeDigest") {
+    return shared["mono"];
+  }
+  if (columnId === "endpoint" || columnId === "message") {
+    return shared["breakAll"];
+  }
+
+  return undefined;
+}
+
+function workloadCellTitle(columnId: string, workload: WorkloadStatus): string | undefined {
+  return columnId === "activeDigest" ? workload.activeDigest : undefined;
+}
+
+function artifactCellClass(columnId: string): string | undefined {
+  if (columnId === "filename") {
+    return shared["breakAll"];
+  }
+  if (columnId === "digest") {
+    return shared["mono"];
+  }
+
+  return undefined;
+}
+
+function artifactCellTitle(columnId: string, artifact: Artifact): string | undefined {
+  return columnId === "digest" ? artifact.digest : undefined;
 }
 
 function resetFileInput(input: HTMLInputElement | undefined): void {
@@ -378,6 +420,115 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
     }
   };
 
+  const workloadColumns: ColumnDef<typeof workloadTableFeatures, WorkloadStatus, unknown>[] =
+    workloadColumnHelper.columns([
+      workloadColumnHelper.accessor("name", {
+        cell: (info) => (
+          <Button
+            class={styles["cellButton"]}
+            variant="plain"
+            onClick={(event) => {
+              event.stopPropagation();
+              handleSelect(info.getValue());
+            }}
+          >
+            {info.getValue()}
+          </Button>
+        ),
+        header: "名前",
+      }),
+      workloadColumnHelper.accessor("runtime", {
+        cell: (info) => runtimeLabel(info.getValue()),
+        header: "ランタイム",
+      }),
+      workloadColumnHelper.accessor("visibility", {
+        cell: (info) => visibilityLabel(info.getValue()),
+        header: "公開範囲",
+      }),
+      workloadColumnHelper.accessor("status", {
+        cell: (info) => (
+          <Badge tone={workloadStatusInfo(info.getValue()).tone}>
+            {workloadStatusLabel(info.getValue())}
+          </Badge>
+        ),
+        header: "状態",
+      }),
+      workloadColumnHelper.accessor("activeDigest", {
+        cell: (info) => shortDigest(info.getValue()),
+        header: "有効ダイジェスト",
+      }),
+      workloadColumnHelper.accessor("activeGeneration", {
+        cell: (info) => <>#{info.getValue().toString()}</>,
+        header: "世代",
+      }),
+      workloadColumnHelper.accessor("endpoint", {
+        cell: (info) => info.getValue() || "—",
+        header: "エンドポイント",
+      }),
+      workloadColumnHelper.display({
+        id: "replicas",
+        cell: (info) => formatReplicas(info.row.original),
+        header: "レプリカ",
+      }),
+      workloadColumnHelper.accessor("message", {
+        cell: (info) => info.getValue() || "—",
+        header: "メッセージ",
+      }),
+    ]);
+
+  const workloadTable = createTable({
+    features: workloadTableFeatures,
+    columns: workloadColumns,
+    get data() {
+      return workloads() ?? [];
+    },
+  });
+
+  const artifactColumns: ColumnDef<typeof workloadTableFeatures, Artifact, unknown>[] =
+    artifactColumnHelper.columns([
+      artifactColumnHelper.display({
+        id: "status",
+        cell: (info) => (
+          <Show when={info.row.original.active} fallback={<span class={shared["muted"]}>—</span>}>
+            <Badge tone="success">有効</Badge>
+          </Show>
+        ),
+        header: "状態",
+      }),
+      artifactColumnHelper.accessor("generation", {
+        cell: (info) => <>#{info.getValue().toString()}</>,
+        header: "世代",
+      }),
+      artifactColumnHelper.accessor("filename", {
+        cell: (info) => info.getValue() || "—",
+        header: "ファイル名",
+      }),
+      artifactColumnHelper.accessor("digest", {
+        cell: (info) => shortDigest(info.getValue()),
+        header: "ダイジェスト",
+      }),
+      artifactColumnHelper.accessor("sizeBytes", {
+        cell: (info) => formatBytes(info.getValue()),
+        header: "サイズ",
+      }),
+      artifactColumnHelper.accessor("createdAt", {
+        cell: (info) => formatTimestamp(info.getValue()),
+        header: "作成日時",
+      }),
+      artifactColumnHelper.accessor("mediaType", {
+        cell: (info) => info.getValue() || "—",
+        header: "メディアタイプ",
+      }),
+    ]);
+
+  const artifactTable = createTable({
+    features: workloadTableFeatures,
+    columns: artifactColumns,
+    get data() {
+      return sortedArtifacts();
+    },
+  });
+
   const openRollback = (): void => {
     setRollbackGeneration(0n);
     setRollbackError(null);
@@ -500,52 +651,34 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
               <table class={shared["table"]}>
                 <caption class={shared["srOnly"]}>ワークロード一覧</caption>
                 <thead>
-                  <tr>
-                    <th scope="col">名前</th>
-                    <th scope="col">ランタイム</th>
-                    <th scope="col">公開範囲</th>
-                    <th scope="col">状態</th>
-                    <th scope="col">有効ダイジェスト</th>
-                    <th scope="col">世代</th>
-                    <th scope="col">エンドポイント</th>
-                    <th scope="col">レプリカ</th>
-                    <th scope="col">メッセージ</th>
-                  </tr>
+                  <For each={workloadTable.getHeaderGroups()}>
+                    {(headerGroup) => (
+                      <tr>
+                        <For each={headerGroup.headers}>
+                          {(header) => <th scope="col">{renderHeader(header)}</th>}
+                        </For>
+                      </tr>
+                    )}
+                  </For>
                 </thead>
                 <tbody>
-                  <For each={workloads() ?? []}>
-                    {(workload) => (
+                  <For each={workloadTable.getRowModel().rows}>
+                    {(row) => (
                       <tr
                         class={styles["selectableRow"]}
-                        onClick={() => handleSelect(workload.name)}
-                        aria-selected={currentName() === workload.name ? "true" : "false"}
+                        onClick={() => handleSelect(row.original.name)}
+                        aria-selected={currentName() === row.original.name ? "true" : "false"}
                       >
-                        <td>
-                          <Button
-                            class={styles["cellButton"]}
-                            variant="plain"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              handleSelect(workload.name);
-                            }}
-                          >
-                            {workload.name}
-                          </Button>
-                        </td>
-                        <td>{runtimeLabel(workload.runtime)}</td>
-                        <td>{visibilityLabel(workload.visibility)}</td>
-                        <td>
-                          <Badge tone={workloadStatusInfo(workload.status).tone}>
-                            {workloadStatusLabel(workload.status)}
-                          </Badge>
-                        </td>
-                        <td class={shared["mono"]} title={workload.activeDigest}>
-                          {shortDigest(workload.activeDigest)}
-                        </td>
-                        <td>#{workload.activeGeneration.toString()}</td>
-                        <td class={shared["breakAll"]}>{workload.endpoint || "—"}</td>
-                        <td>{formatReplicas(workload)}</td>
-                        <td class={shared["breakAll"]}>{workload.message || "—"}</td>
+                        <For each={row.getAllCells()}>
+                          {(cell) => (
+                            <td
+                              class={workloadCellClass(cell.column.id)}
+                              title={workloadCellTitle(cell.column.id, cell.row.original)}
+                            >
+                              {renderCell(cell)}
+                            </td>
+                          )}
+                        </For>
                       </tr>
                     )}
                   </For>
@@ -677,36 +810,33 @@ export function WorkloadsPage(props: WorkloadsPageProps): JSX.Element {
                           <table class={shared["table"]}>
                             <caption class={shared["srOnly"]}>成果物一覧</caption>
                             <thead>
-                              <tr>
-                                <th scope="col">状態</th>
-                                <th scope="col">世代</th>
-                                <th scope="col">ファイル名</th>
-                                <th scope="col">ダイジェスト</th>
-                                <th scope="col">サイズ</th>
-                                <th scope="col">作成日時</th>
-                                <th scope="col">メディアタイプ</th>
-                              </tr>
+                              <For each={artifactTable.getHeaderGroups()}>
+                                {(headerGroup) => (
+                                  <tr>
+                                    <For each={headerGroup.headers}>
+                                      {(header) => <th scope="col">{renderHeader(header)}</th>}
+                                    </For>
+                                  </tr>
+                                )}
+                              </For>
                             </thead>
                             <tbody>
-                              <For each={sortedArtifacts()}>
-                                {(artifact) => (
+                              <For each={artifactTable.getRowModel().rows}>
+                                {(row) => (
                                   <tr>
-                                    <td>
-                                      <Show
-                                        when={artifact.active}
-                                        fallback={<span class={shared["muted"]}>—</span>}
-                                      >
-                                        <Badge tone="success">有効</Badge>
-                                      </Show>
-                                    </td>
-                                    <td>#{artifact.generation.toString()}</td>
-                                    <td class={shared["breakAll"]}>{artifact.filename || "—"}</td>
-                                    <td class={shared["mono"]} title={artifact.digest}>
-                                      {shortDigest(artifact.digest)}
-                                    </td>
-                                    <td>{formatBytes(artifact.sizeBytes)}</td>
-                                    <td>{formatTimestamp(artifact.createdAt)}</td>
-                                    <td>{artifact.mediaType || "—"}</td>
+                                    <For each={row.getAllCells()}>
+                                      {(cell) => (
+                                        <td
+                                          class={artifactCellClass(cell.column.id)}
+                                          title={artifactCellTitle(
+                                            cell.column.id,
+                                            cell.row.original,
+                                          )}
+                                        >
+                                          {renderCell(cell)}
+                                        </td>
+                                      )}
+                                    </For>
                                   </tr>
                                 )}
                               </For>
