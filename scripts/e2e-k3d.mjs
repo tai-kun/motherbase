@@ -29,6 +29,11 @@ const WORKLOAD_NAME = "e2e-js";
 const WORKLOAD_ROUTE = "/e2e-js";
 const POD_WORKLOAD_NAME = "e2e-pod";
 const POD_WORKLOAD_ROUTE = "/e2e-pod";
+const POD_WORKLOAD_B_NAME = "e2e-pod-b";
+const POD_WORKLOAD_B_ROUTE = "/e2e-pod-b";
+const CROSS_NAMESPACE_NAME = "motherbase-e2e-crossns";
+const CROSS_NAMESPACE_PROBE_POD = "crossns-probe";
+const INTERNAL_TLS_PORT = 8443;
 const ADMIN_PASSWORD_ENV = "MOTHERBASE_E2E_ADMIN_PASSWORD";
 const DEFAULT_KUBECONFIG_PATH = join(homedir(), ".kube", "config");
 
@@ -299,6 +304,16 @@ workloads:
     triggers:
       - type: http
         route: ${POD_WORKLOAD_ROUTE}
+        methods: [GET]
+  ${POD_WORKLOAD_B_NAME}:
+    runtime: js-pod
+    artifact: ${POD_WORKLOAD_B_NAME}.js
+    visibility: public
+    replicas: 1
+    egress: deny
+    triggers:
+      - type: http
+        route: ${POD_WORKLOAD_B_ROUTE}
         methods: [GET]
 `;
 }
@@ -1073,35 +1088,67 @@ function verifyNetworkPolicies(kubeconfigPath, requiredNames) {
   assertRequiredNetworkPolicies(list.items, requiredNames);
 }
 
-function runNodeProbe(kubeconfigPath, target, url) {
-  const script = `const url = ${JSON.stringify(url)};
+export function buildNodeProbeScript(probes) {
+  return `const probes = ${JSON.stringify(probes)};
+const { request } = require("node:http");
+const { connect } = require("node:net");
+const { connect: tlsConnect } = require("node:tls");
+function runProbe(spec) {
+  return new Promise((resolvePromise) => {
+    let settled = false;
+    let handle = null;
+    const timer = setTimeout(() => finish({ outcome: "blocked", error: "timeout" }), spec.timeoutMs ?? 4000);
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (handle && !handle.destroyed) handle.destroy();
+      resolvePromise({ name: spec.name, outcome: result.outcome, status: result.status, body: result.body, error: result.error });
+    };
+    if (spec.kind === "tcp" || spec.kind === "tls") {
+      handle = spec.kind === "tcp"
+        ? connect({ host: spec.host, port: spec.port })
+        : tlsConnect({ host: spec.host, port: spec.port, rejectUnauthorized: false });
+      handle.once("secureConnect", () => finish({ outcome: "connected" }));
+      handle.once("connect", () => {
+        if (spec.kind === "tcp") {
+          finish({ outcome: "connected" });
+        }
+      });
+      handle.once("error", (error) => finish({ outcome: "blocked", error: error.code || error.message }));
+      return;
+    }
+    const req = request(
+      {
+        host: spec.host,
+        port: spec.port,
+        path: spec.path ?? "/",
+        method: spec.method ?? "GET",
+        headers: spec.headers ?? {},
+      },
+      (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk) => { body += chunk; });
+        response.on("end", () => finish({ outcome: "http", status: response.statusCode, body: body.slice(0, 120) }));
+      },
+    );
+    handle = req;
+    req.once("error", (error) => finish({ outcome: "blocked", error: error.code || error.message }));
+    if (spec.body !== undefined) req.write(spec.body);
+    req.end();
+  });
+}
 (async () => {
   const results = [];
-  for (const method of ["GET", "POST"]) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    try {
-      const response = await fetch(url, {
-        method,
-        body: method === "POST" ? "unsigned-request" : undefined,
-        signal: controller.signal,
-      });
-      results.push({ method, outcome: "http", status: response.status });
-    } catch (error) {
-      results.push({ method, outcome: "blocked", error: error instanceof Error ? error.name : String(error) });
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+  for (const probe of probes) results.push(await runProbe(probe));
   console.log(JSON.stringify(results));
 })();
 `;
-  const stdout = runKubectl(
-    ["-n", NAMESPACE, "exec", target, "--", "node", "-e", script],
-    kubeconfigPath,
-    { timeout: 30_000 },
-  );
-  const lines = stdout
+}
+
+export function parseProbeResults(stdout, expectedCount) {
+  const lines = String(stdout)
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.startsWith("[") && line.endsWith("]"));
@@ -1113,30 +1160,415 @@ function runNodeProbe(kubeconfigPath, target, url) {
       parsed = null;
     }
     if (Array.isArray(parsed)) {
+      if (
+        parsed.length !== expectedCount ||
+        parsed.some(
+          (entry) => !entry || typeof entry.name !== "string" || typeof entry.outcome !== "string",
+        )
+      ) {
+        throw new Error(
+          `probe results did not match the ${expectedCount} requested probes: ${lines[index]}`,
+        );
+      }
       return parsed;
     }
   }
-  throw new Error(`${target} unsigned isolate probe returned no JSON result`);
+  throw new Error("probe run returned no JSON result");
+}
+
+function runNodeProbes(kubeconfigPath, namespace, execTarget, probes) {
+  const stdout = runKubectl(
+    ["-n", namespace, "exec", execTarget, "--", "node", "-e", buildNodeProbeScript(probes)],
+    kubeconfigPath,
+    { timeout: 60_000 + probes.length * 6000 },
+  );
+  return parseProbeResults(stdout, probes.length);
 }
 
 function verifyIsolateRunnerAccessRejected(kubeconfigPath) {
-  const target = "http://motherbase-isolate-runner:8082/";
-  const fromControl = runNodeProbe(kubeconfigPath, "deployment/motherbase-control", target);
+  const isolateProbes = [
+    {
+      host: "motherbase-isolate-runner",
+      kind: "http",
+      name: "GET motherbase-isolate-runner:8082",
+      port: 8082,
+      method: "GET",
+    },
+    {
+      body: "unsigned-request",
+      host: "motherbase-isolate-runner",
+      kind: "http",
+      name: "POST motherbase-isolate-runner:8082",
+      port: 8082,
+      method: "POST",
+    },
+  ];
+  const fromControl = runNodeProbes(
+    kubeconfigPath,
+    NAMESPACE,
+    "deployment/motherbase-control",
+    isolateProbes,
+  );
   for (const result of fromControl) {
     if (result.outcome !== "http" || result.status !== 401) {
       throw new Error(
-        `unsigned ${result.method} from control pod to isolate-runner was not rejected with 401: ${JSON.stringify(result)}`,
+        `unsigned ${result.name} from control pod to isolate-runner was not rejected with 401: ${JSON.stringify(result)}`,
       );
     }
   }
-  const fromWorkload = runNodeProbe(kubeconfigPath, `deployment/mb-${POD_WORKLOAD_NAME}`, target);
+  const fromWorkload = runNodeProbes(
+    kubeconfigPath,
+    NAMESPACE,
+    `deployment/mb-${POD_WORKLOAD_NAME}`,
+    isolateProbes,
+  );
   for (const result of fromWorkload) {
     if (result.outcome !== "blocked" && !(result.outcome === "http" && result.status === 401)) {
       throw new Error(
-        `unsigned ${result.method} from workload pod to isolate-runner was not rejected: ${JSON.stringify(result)}`,
+        `unsigned ${result.name} from workload pod to isolate-runner was not rejected: ${JSON.stringify(result)}`,
       );
     }
   }
+}
+
+export function renderCrossNamespaceProbeManifest(namespace = CROSS_NAMESPACE_NAME) {
+  return `apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${namespace}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${CROSS_NAMESPACE_PROBE_POD}
+  namespace: ${namespace}
+spec:
+  restartPolicy: Never
+  containers:
+    - name: probe
+      image: ${IMAGE}
+      imagePullPolicy: IfNotPresent
+      command:
+        - node
+        - -e
+        - "setInterval(() => {}, 1 << 30)"
+`;
+}
+
+function applyCrossNamespaceProbe(kubeconfigPath) {
+  runKubectl(["apply", "-f", "-"], kubeconfigPath, {
+    input: renderCrossNamespaceProbeManifest(),
+    timeout: 60_000,
+  });
+}
+
+async function pollCrossNamespaceProbePodReady(kubeconfigPath) {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  let lastFailure = "no status";
+  while (Date.now() < deadline) {
+    try {
+      const pod = kubectlJson(
+        ["-n", CROSS_NAMESPACE_NAME, "get", "pod", CROSS_NAMESPACE_PROBE_POD],
+        kubeconfigPath,
+      );
+      const statuses = pod?.status?.containerStatuses ?? [];
+      if (
+        pod?.status?.phase === "Running" &&
+        statuses.length > 0 &&
+        statuses.every((status) => status?.ready === true)
+      ) {
+        return;
+      }
+      lastFailure = `phase=${JSON.stringify(pod?.status?.phase)}`;
+    } catch (error) {
+      lastFailure = error instanceof Error ? error.message : String(error);
+    }
+    await sleep(POLL_INTERVAL_MS);
+  }
+  throw new Error(
+    `cross-namespace probe pod ${CROSS_NAMESPACE_NAME}/${CROSS_NAMESPACE_PROBE_POD} did not become ready within ${POLL_TIMEOUT_MS / 1000}s: ${lastFailure}`,
+  );
+}
+
+function deleteCrossNamespace(kubeconfigPath) {
+  runKubectl(
+    [
+      "delete",
+      "namespace",
+      CROSS_NAMESPACE_NAME,
+      "--ignore-not-found",
+      "--wait=true",
+      "--timeout=30s",
+    ],
+    kubeconfigPath,
+    { timeout: 45_000 },
+  );
+}
+
+export function assertCrossNamespaceMeshDenied(results) {
+  for (const result of results) {
+    if (result.outcome !== "blocked") {
+      throw new Error(
+        `cross-namespace probe ${result.name} was not denied by the NetworkPolicy: ${JSON.stringify(result)}`,
+      );
+    }
+  }
+}
+
+export function assertUnsignedAdminApiRejected(result) {
+  if (!(result.outcome === "http" && (result.status === 401 || result.status === 403))) {
+    throw new Error(
+      `unsigned cross-namespace admin API call was not rejected (expected 401/403): ${JSON.stringify(result)}`,
+    );
+  }
+}
+
+export function assertGatewayPathServed(result, expectedText) {
+  if (!(
+    result.outcome === "http" &&
+    result.status === 200 &&
+    String(result.body ?? "").includes(expectedText)
+  )) {
+    throw new Error(`gateway did not serve the public workload route: ${JSON.stringify(result)}`);
+  }
+}
+
+function verifyCrossNamespaceIsolation(kubeconfigPath, gatewayRoute, gatewayMarker) {
+  const meshProbes = [
+    {
+      host: `motherbase-isolate-runner.${NAMESPACE}.svc.cluster.local`,
+      kind: "http",
+      name: "crossns->isolate-runner:8082 GET",
+      port: 8082,
+      method: "GET",
+    },
+    {
+      body: "crossns-probe",
+      host: `motherbase-isolate-runner.${NAMESPACE}.svc.cluster.local`,
+      kind: "http",
+      name: "crossns->isolate-runner:8082 POST",
+      port: 8082,
+      method: "POST",
+    },
+    {
+      host: `motherbase-control.${NAMESPACE}.svc.cluster.local`,
+      kind: "tcp",
+      name: "crossns->control:8443 tcp",
+      port: INTERNAL_TLS_PORT,
+    },
+  ];
+  const meshResults = runNodeProbes(
+    kubeconfigPath,
+    CROSS_NAMESPACE_NAME,
+    `pod/${CROSS_NAMESPACE_PROBE_POD}`,
+    meshProbes,
+  );
+  assertCrossNamespaceMeshDenied(meshResults);
+  console.log(`e2e: REQ-07 cross-namespace mesh denial observed: ${JSON.stringify(meshResults)}`);
+
+  const adminProbe = runNodeProbes(
+    kubeconfigPath,
+    CROSS_NAMESPACE_NAME,
+    `pod/${CROSS_NAMESPACE_PROBE_POD}`,
+    [
+      {
+        body: "{}",
+        host: `motherbase-control.${NAMESPACE}.svc.cluster.local`,
+        kind: "http",
+        name: "crossns->control:8080 unsigned admin API",
+        path: "/motherbase.v1.ConfigService/GetConfig",
+        port: 8080,
+        method: "POST",
+        headers: {
+          host: "localhost",
+          "content-type": "application/json",
+          "connect-protocol-version": "1",
+        },
+      },
+    ],
+  );
+  assertUnsignedAdminApiRejected(adminProbe[0]);
+  console.log(
+    `e2e: REQ-07 cross-namespace unsigned admin API rejected: ${JSON.stringify(adminProbe[0])}`,
+  );
+
+  const gatewayProbe = runNodeProbes(
+    kubeconfigPath,
+    CROSS_NAMESPACE_NAME,
+    `pod/${CROSS_NAMESPACE_PROBE_POD}`,
+    [
+      {
+        host: `motherbase-control.${NAMESPACE}.svc.cluster.local`,
+        kind: "http",
+        name: "crossns->control:8080 gateway public route",
+        path: gatewayRoute,
+        port: 8080,
+        method: "GET",
+        headers: { host: "mb.localhost" },
+      },
+    ],
+  );
+  assertGatewayPathServed(gatewayProbe[0], gatewayMarker);
+  console.log(
+    `e2e: REQ-07 gateway legitimate route still served through the public gateway port: ${JSON.stringify(gatewayProbe[0])}`,
+  );
+}
+
+function verifyWorkloadToWorkloadDenied(kubeconfigPath) {
+  const results = runNodeProbes(kubeconfigPath, NAMESPACE, `deployment/mb-${POD_WORKLOAD_NAME}`, [
+    {
+      host: `mb-${POD_WORKLOAD_B_NAME}.${NAMESPACE}.svc.cluster.local`,
+      kind: "http",
+      name: `e2e-pod->${POD_WORKLOAD_B_NAME}:80 GET`,
+      port: 80,
+      method: "GET",
+    },
+    {
+      body: "cross-workload",
+      host: `mb-${POD_WORKLOAD_B_NAME}.${NAMESPACE}.svc.cluster.local`,
+      kind: "http",
+      name: `e2e-pod->${POD_WORKLOAD_B_NAME}:80 POST`,
+      port: 80,
+      method: "POST",
+    },
+  ]);
+  for (const result of results) {
+    if (result.outcome !== "blocked") {
+      throw new Error(
+        `workload-to-workload probe ${result.name} was not denied without an explicit ACL: ${JSON.stringify(result)}`,
+      );
+    }
+  }
+  console.log(`e2e: REQ-07 workload-to-workload denial observed: ${JSON.stringify(results)}`);
+}
+
+export function assertHostProcRootEnv(deployment) {
+  const containers = deployment?.spec?.template?.spec?.containers ?? [];
+  for (const container of containers) {
+    for (const env of container?.env ?? []) {
+      if (env?.name === "MOTHERBASE_HOST_PROC_ROOT") {
+        if (env.value !== "/host/proc") {
+          throw new Error(
+            `control MOTHERBASE_HOST_PROC_ROOT is ${JSON.stringify(env.value)}, expected "/host/proc"`,
+          );
+        }
+        return true;
+      }
+    }
+  }
+  throw new Error("control deployment does not set MOTHERBASE_HOST_PROC_ROOT=/host/proc");
+}
+
+export function readHostProcFromControl(kubeconfigPath) {
+  const stdout = runKubectl(
+    [
+      "-n",
+      NAMESPACE,
+      "exec",
+      "deployment/motherbase-control",
+      "--",
+      "/bin/sh",
+      "-c",
+      "awk '{print $1}' /host/proc/loadavg; awk '{print $1}' /host/proc/uptime; awk '/^MemTotal:/ {print $2}' /host/proc/meminfo; grep -c '^processor' /host/proc/cpuinfo",
+    ],
+    kubeconfigPath,
+    { timeout: 30_000 },
+  );
+  const lines = stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  if (lines.length < 4) {
+    throw new Error(
+      `unexpected /host/proc output from control pod: ${JSON.stringify(stdout.slice(0, 200))}`,
+    );
+  }
+  const load1 = Number(lines[0]);
+  const uptimeSeconds = Number(lines[1]);
+  const memTotalBytes = Number(lines[2]) * 1024;
+  const cpuCount = Number(lines[3]);
+  for (const [label, value] of [
+    ["load1", load1],
+    ["uptime", uptimeSeconds],
+    ["MemTotal", memTotalBytes],
+    ["cpu count", cpuCount],
+  ]) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error(
+        `could not parse ${label} from /host/proc output: ${JSON.stringify(stdout.slice(0, 200))}`,
+      );
+    }
+  }
+  return {
+    load1,
+    cpuCount,
+    memTotalBytes,
+    uptimeSeconds,
+  };
+}
+
+export function assertHostMetricsMatchHostProc(metrics, proc) {
+  if (Number(metrics?.cpu_count) !== proc.cpuCount) {
+    throw new Error(
+      `HostService cpu_count ${JSON.stringify(metrics?.cpu_count)} does not match /host/proc/cpuinfo count ${proc.cpuCount}`,
+    );
+  }
+  if (Number(metrics?.memory_total_bytes) !== proc.memTotalBytes) {
+    throw new Error(
+      `HostService memory_total_bytes ${JSON.stringify(metrics?.memory_total_bytes)} does not match /host/proc/meminfo MemTotal ${proc.memTotalBytes}`,
+    );
+  }
+  const uptimeDelta = Math.abs(Number(metrics?.uptime_seconds ?? -1) - proc.uptimeSeconds);
+  if (!Number.isFinite(uptimeDelta) || uptimeDelta > 60) {
+    throw new Error(
+      `HostService uptime_seconds ${JSON.stringify(metrics?.uptime_seconds)} diverges from /host/proc/uptime ${proc.uptimeSeconds} by ${uptimeDelta}s`,
+    );
+  }
+  const loadTolerance = Math.max(0.5, proc.load1 * 0.5);
+  const loadDelta = Math.abs(Number(metrics?.load1 ?? -1) - proc.load1);
+  if (!Number.isFinite(loadDelta) || loadDelta > loadTolerance) {
+    throw new Error(
+      `HostService load1 ${JSON.stringify(metrics?.load1)} diverges from /host/proc/loadavg ${proc.load1} by ${loadDelta}`,
+    );
+  }
+  return true;
+}
+
+function verifyHostMetrics(kubeconfigPath, apiUrl, token) {
+  const controlDeployment = kubectlJson(
+    ["-n", NAMESPACE, "get", "deployment", "motherbase-control"],
+    kubeconfigPath,
+  );
+  assertHostProcRootEnv(controlDeployment);
+  const proc = readHostProcFromControl(kubeconfigPath);
+  const response = connectJson(apiUrl, token, "/motherbase.v1.HostService/GetHostMetrics", {});
+  assertHostMetricsMatchHostProc(response?.metrics, proc);
+  console.log(
+    `e2e: M1-03 host metrics match /host/proc values: ${JSON.stringify({
+      proc,
+      load1: response.metrics.load1,
+      cpu_count: response.metrics.cpu_count,
+      uptime_seconds: response.metrics.uptime_seconds,
+      memory_total_bytes: response.metrics.memory_total_bytes,
+    })}`,
+  );
+}
+
+function verifyInternalTlsServing(kubeconfigPath) {
+  const results = runNodeProbes(kubeconfigPath, NAMESPACE, "deployment/motherbase-isolate-runner", [
+    {
+      host: "motherbase-control",
+      kind: "tls",
+      name: "isolate-runner->control:8443 tls",
+      port: INTERNAL_TLS_PORT,
+    },
+  ]);
+  if (results[0]?.outcome !== "connected") {
+    throw new Error(
+      `internal TLS port ${INTERNAL_TLS_PORT} on control did not complete a TLS handshake from isolate-runner: ${JSON.stringify(results[0])}`,
+    );
+  }
+  console.log(`e2e: M1-07 internal TLS serving observed: ${JSON.stringify(results[0])}`);
 }
 
 function verifySecretCli(apiUrl, token) {
@@ -1325,10 +1757,11 @@ function installSignalHandlers(clusterName, scratchDir) {
   }
 }
 
-function writeWorkloadFiles(configPath, artifactPath, podArtifactPath) {
+function writeWorkloadFiles(configPath, artifactPath, podArtifactPath, podBArtifactPath) {
   writeFileSync(configPath, renderE2EConfigYaml(), { mode: 0o644 });
   writeFileSync(artifactPath, renderWorkerdWorkerScript("e2e-js-v1"), { mode: 0o644 });
   writeFileSync(podArtifactPath, renderJsPodScript("e2e-pod-v1"), { mode: 0o644 });
+  writeFileSync(podBArtifactPath, renderJsPodScript("e2e-pod-b-v1"), { mode: 0o644 });
 }
 
 async function main() {
@@ -1348,6 +1781,8 @@ async function main() {
 
   let primaryError = null;
   const cleanupErrors = [];
+  let kubeconfigPath = null;
+  let crossNamespaceApplied = false;
   try {
     const initResult = await runInit(clusterName, port);
     const initStdout = sanitizeOutput(initResult.stdout);
@@ -1358,7 +1793,7 @@ async function main() {
     if (initStderr.trim() !== "") {
       process.stderr.write(initStderr);
     }
-    const kubeconfigPath = fetchKubeconfig(clusterName, scratchDir);
+    kubeconfigPath = fetchKubeconfig(clusterName, scratchDir);
     let bootstrapToken;
     try {
       bootstrapToken = parseBootstrapToken(initResult.stdout);
@@ -1393,7 +1828,8 @@ async function main() {
     const configPath = join(scratchDir, "motherbase.yaml");
     const artifactPath = join(scratchDir, `${WORKLOAD_NAME}.js`);
     const podArtifactPath = join(scratchDir, `${POD_WORKLOAD_NAME}.js`);
-    writeWorkloadFiles(configPath, artifactPath, podArtifactPath);
+    const podBArtifactPath = join(scratchDir, `${POD_WORKLOAD_B_NAME}.js`);
+    writeWorkloadFiles(configPath, artifactPath, podArtifactPath, podBArtifactPath);
 
     const pushV1 = runCli(["--api-url", apiUrl, "push", "-f", configPath, "-m", "e2e-v1"], {
       label: "mb push v1",
@@ -1411,15 +1847,23 @@ async function main() {
       generation: 1,
       requireReadyReplicas: true,
     });
+    await pollWorkloadStatus(apiUrl, apiToken, {
+      workload: POD_WORKLOAD_B_NAME,
+      generation: 1,
+      requireReadyReplicas: true,
+    });
     verifyDeploymentPodIsolation(kubeconfigPath, `mb-${POD_WORKLOAD_NAME}`);
+    verifyDeploymentPodIsolation(kubeconfigPath, `mb-${POD_WORKLOAD_B_NAME}`);
     verifyNetworkPolicies(kubeconfigPath, [
       "motherbase-control",
       "motherbase-isolate-runner",
       `mb-${POD_WORKLOAD_NAME}`,
+      `mb-${POD_WORKLOAD_B_NAME}`,
     ]);
     verifyIsolateRunnerAccessRejected(kubeconfigPath);
     await pollPublicResponse(port, WORKLOAD_ROUTE, "e2e-js-v1");
     await pollPublicResponse(port, POD_WORKLOAD_ROUTE, "e2e-pod-v1");
+    await pollPublicResponse(port, POD_WORKLOAD_B_ROUTE, "e2e-pod-b-v1");
     const uiOnWorkloadHost = await fetchWithTimeout(`http://${WORKLOAD_HOST}:${port}/`);
     if (uiOnWorkloadHost.status !== 404) {
       throw new Error(
@@ -1453,9 +1897,23 @@ async function main() {
     }
     console.log("e2e: isolate workerd and js-pod workloads deployed and isolated by host");
 
+    console.log("e2e: REQ-07 cross-namespace CNI verification starting");
+    applyCrossNamespaceProbe(kubeconfigPath);
+    crossNamespaceApplied = true;
+    await pollCrossNamespaceProbePodReady(kubeconfigPath);
+    verifyCrossNamespaceIsolation(kubeconfigPath, POD_WORKLOAD_ROUTE, "e2e-pod-v1");
+    verifyWorkloadToWorkloadDenied(kubeconfigPath);
+    deleteCrossNamespace(kubeconfigPath);
+    crossNamespaceApplied = false;
+    console.log("e2e: REQ-07 cross-namespace isolation verified and temporary namespace removed");
+
     verifySecretCli(apiUrl, apiToken);
     await verifyDataPlane(apiUrl, apiToken);
     console.log("e2e: secrets, SQLite, KV/lease, S3, and logs verified");
+
+    verifyHostMetrics(kubeconfigPath, apiUrl, apiToken);
+    verifyInternalTlsServing(kubeconfigPath);
+    console.log("e2e: M1-14 CPU-limit enforcement is out of e2e:k3d scope (recorded as N/A)");
 
     writeFileSync(artifactPath, renderWorkerdWorkerScript("e2e-js-v2"), { mode: 0o644 });
     const pushV2 = runCli(["--api-url", apiUrl, "push", "-f", configPath, "-m", "e2e-v2"], {
@@ -1490,6 +1948,13 @@ async function main() {
   } catch (error) {
     primaryError = error;
   } finally {
+    if (kubeconfigPath && crossNamespaceApplied) {
+      try {
+        deleteCrossNamespace(kubeconfigPath);
+      } catch (error) {
+        cleanupErrors.push(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
     const cleanupError = cleanupCluster(clusterName);
     if (cleanupError) {
       cleanupErrors.push(cleanupError);
@@ -1534,7 +1999,7 @@ async function main() {
     throw primaryError;
   }
   console.log(
-    `e2e:k3d passed: install, auth, workerd/pod workloads, data plane, rollback on admin ${ADMIN_HOST}:${port} / workloads ${WORKLOAD_HOST}:${port}`,
+    `e2e:k3d passed: install, auth, workerd/pod workloads, data plane, rollback, REQ-07 cross-namespace CNI denial on admin ${ADMIN_HOST}:${port} / workloads ${WORKLOAD_HOST}:${port}`,
   );
 }
 
