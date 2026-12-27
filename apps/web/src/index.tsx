@@ -6,6 +6,7 @@ import "@spectrum-css/tokens/dist/css/medium-vars.css";
 import { render } from "@solidjs/web";
 
 import "./global.css";
+import { mountDevtools } from "./_devtools.client.js";
 import { initSpectrumTheme } from "./_theme.client.js";
 import { App } from "./app.js";
 
@@ -18,8 +19,14 @@ if (root === null) {
 initSpectrumTheme();
 render(() => <App />, root);
 
-if (import.meta.env.DEV && import.meta.env.MODE !== "test") {
-  void import("./_devtools.client.js").then(({ mountDevtools }) => {
-    mountDevtools();
-  });
+const loadDiagnostics = async (): Promise<void> => {
+  if (import.meta.env.MODE !== "development") {
+    return;
+  }
+  const module = await import("@tanstack/solid-devtools");
+  void (import.meta.env.DEV && mountDevtools(module));
+};
+
+if (import.meta.env.DEV && import.meta.env.MODE === "development") {
+  void loadDiagnostics();
 }

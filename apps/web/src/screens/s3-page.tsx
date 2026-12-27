@@ -1,12 +1,13 @@
 import type { BucketInfo, ObjectInfo, MotherbaseClients } from "@motherbase/api";
 import type { JSX } from "@solidjs/web";
+import type { FormOptions } from "@tanstack/solid-form";
 import { useQuery } from "@tanstack/solid-query";
-import type { ColumnDef } from "@tanstack/solid-table";
 import { For, Show, createMemo, createEffect, createSignal } from "solid-js";
 
 import { textToBytes } from "../_base64.js";
 import { ElementRef } from "../_element-ref.js";
 import { describeError } from "../_errors.js";
+import { createForm } from "../_form.js";
 import { formatBytes, shortDigest, formatTimestamp } from "../_format.js";
 import {
   queryDataOrNull,
@@ -14,13 +15,8 @@ import {
   s3BucketsQueryOptions,
   s3ObjectsQueryOptions,
 } from "../_queries.js";
-import {
-  renderCell,
-  createTable,
-  renderHeader,
-  tableFeatures,
-  createColumnHelper,
-} from "../_table.js";
+import { DataTable, tableFeatures, createColumnHelper } from "../components/data-table.js";
+import type { ColumnDef } from "../components/data-table.js";
 import {
   Badge,
   Input,
@@ -56,6 +52,20 @@ interface Notice {
   readonly text: string;
 }
 
+interface UploadFormValues {
+  readonly key: string;
+  readonly contentType: string;
+}
+
+export type S3UploadFormOptions = FormOptions<
+  UploadFormValues,
+  [],
+  unknown,
+  void,
+  unknown,
+  undefined
+>;
+
 const SIGNED_URL_EXPIRES_SECONDS = 300n;
 const s3TableFeatures = tableFeatures({});
 const objectColumnHelper = createColumnHelper<typeof s3TableFeatures, ObjectInfo>();
@@ -73,6 +83,10 @@ function objectCellClass(columnId: string): string | undefined {
 
 function objectCellTitle(columnId: string, object: ObjectInfo): string | undefined {
   return columnId === "etag" ? object.etag : undefined;
+}
+
+function validateUploadForm(values: UploadFormValues): string | null {
+  return values.key.trim() === "" ? "アップロードするキーを入力してください。" : null;
 }
 
 function bucketItemClass(selected: boolean): string {
@@ -116,8 +130,21 @@ export function S3Page(props: S3PageProps): JSX.Element {
   const [signedUrl, setSignedUrl] = createSignal<SignedUrlInfo | null>(null);
   const [signedBusyKey, setSignedBusyKey] = createSignal<string | null>(null);
 
-  const [uploadKey, setUploadKey] = createSignal("");
-  const [uploadContentType, setUploadContentType] = createSignal("");
+  const uploadForm = createForm(() => ({
+    validators: [
+      {
+        run: ({ value, createErrorMap }) => {
+          const message = validateUploadForm(value);
+
+          return message === null ? null : createErrorMap({ form: message });
+        },
+      },
+    ],
+    defaultValues: {
+      key: "",
+      contentType: "",
+    },
+  }));
   const [uploadText, setUploadText] = createSignal("");
   const [selectedFile, setSelectedFile] = createSignal<File | null>(null);
   const [uploadError, setUploadError] = createSignal<string | null>(null);
@@ -193,8 +220,8 @@ export function S3Page(props: S3PageProps): JSX.Element {
   };
 
   const clearUploadForm = (): void => {
-    setUploadKey("");
-    setUploadContentType("");
+    uploadForm.setFieldValue("key", "");
+    uploadForm.setFieldValue("contentType", "");
     setUploadText("");
     setSelectedFile(null);
     setUploadError(null);
@@ -279,9 +306,12 @@ export function S3Page(props: S3PageProps): JSX.Element {
 
       return;
     }
-    const key = uploadKey().trim();
-    if (key === "") {
-      setUploadError("アップロードするキーを入力してください。");
+    const values = uploadForm.state.values;
+    const key = values.key.trim();
+    const validationError = validateUploadForm(values);
+    void uploadForm.handleSubmit();
+    if (validationError !== null) {
+      setUploadError(validationError);
 
       return;
     }
@@ -292,7 +322,7 @@ export function S3Page(props: S3PageProps): JSX.Element {
     try {
       const file = selectedFile();
       let content: Uint8Array;
-      let contentType = uploadContentType().trim();
+      let contentType = values.contentType.trim();
       if (file !== null) {
         content = new Uint8Array(await file.arrayBuffer());
         if (contentType === "") {
@@ -315,9 +345,9 @@ export function S3Page(props: S3PageProps): JSX.Element {
         tone: "success",
       });
       if (selectedBucket() === bucket) {
-        setUploadKey("");
+        uploadForm.setFieldValue("key", "");
+        uploadForm.setFieldValue("contentType", "");
         setUploadText("");
-        setUploadContentType("");
         setSelectedFile(null);
         resetFileInput(fileInput.value);
         await reloadObjects(bucket, prefixInput().trim());
@@ -421,16 +451,6 @@ export function S3Page(props: S3PageProps): JSX.Element {
         header: "操作",
       }),
     ]);
-
-  const objectsTable = createTable({
-    features: s3TableFeatures,
-    columns,
-    get data() {
-      return objects() ?? [];
-    },
-  });
-  const objectHeaderGroups = createMemo(() => objectsTable.getHeaderGroups());
-  const objectRows = createMemo(() => objectsTable.getRowModel().rows);
 
   return (
     <div class={shared["page"]}>
@@ -594,45 +614,15 @@ export function S3Page(props: S3PageProps): JSX.Element {
                                 />
                               }
                             >
-                              <div class={shared["tableWrap"]}>
-                                <table class={shared["table"]}>
-                                  <caption class={shared["srOnly"]}>オブジェクト一覧</caption>
-                                  <thead>
-                                    <For each={objectHeaderGroups()}>
-                                      {(headerGroup) => (
-                                        <tr>
-                                          <For each={headerGroup.headers}>
-                                            {(header) => (
-                                              <th scope="col">{renderHeader(header)}</th>
-                                            )}
-                                          </For>
-                                        </tr>
-                                      )}
-                                    </For>
-                                  </thead>
-                                  <tbody>
-                                    <For each={objectRows()}>
-                                      {(row) => (
-                                        <tr>
-                                          <For each={row.getAllCells()}>
-                                            {(cell) => (
-                                              <td
-                                                class={objectCellClass(cell.column.id)}
-                                                title={objectCellTitle(
-                                                  cell.column.id,
-                                                  cell.row.original,
-                                                )}
-                                              >
-                                                {renderCell(cell)}
-                                              </td>
-                                            )}
-                                          </For>
-                                        </tr>
-                                      )}
-                                    </For>
-                                  </tbody>
-                                </table>
-                              </div>
+                              <DataTable
+                                data={objects() ?? []}
+                                caption="オブジェクト一覧"
+                                columns={columns}
+                                getCellClass={(columnId) => objectCellClass(columnId)}
+                                getCellTitle={(columnId, object) =>
+                                  objectCellTitle(columnId, object)
+                                }
+                              />
                             </Show>
                           </Show>
                         </Show>
@@ -682,22 +672,30 @@ export function S3Page(props: S3PageProps): JSX.Element {
                           </Banner>
                         </Show>
                         <div class={shared["toolbar"]}>
-                          <Input
-                            id="s3-upload-key"
-                            type="text"
-                            label="キー"
-                            value={uploadKey()}
-                            placeholder="例: notes/hello.txt"
-                            onValueChange={setUploadKey}
-                          />
-                          <Input
-                            id="s3-upload-type"
-                            type="text"
-                            label="コンテンツタイプ（任意）"
-                            value={uploadContentType()}
-                            placeholder="text/plain"
-                            onValueChange={setUploadContentType}
-                          />
+                          <uploadForm.Field name="key">
+                            {(field) => (
+                              <Input
+                                id="s3-upload-key"
+                                type="text"
+                                label="キー"
+                                value={field().value}
+                                placeholder="例: notes/hello.txt"
+                                onValueChange={(next) => field().handleChange(next)}
+                              />
+                            )}
+                          </uploadForm.Field>
+                          <uploadForm.Field name="contentType">
+                            {(field) => (
+                              <Input
+                                id="s3-upload-type"
+                                type="text"
+                                label="コンテンツタイプ（任意）"
+                                value={field().value}
+                                placeholder="text/plain"
+                                onValueChange={(next) => field().handleChange(next)}
+                              />
+                            )}
+                          </uploadForm.Field>
                         </div>
                         <div class={styles["uploadGrid"]}>
                           <div class={styles["field"]}>
