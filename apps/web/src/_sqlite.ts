@@ -59,7 +59,7 @@ function tokenizeSql(sql: string): string[] {
       index = skipQuoted(sql, index, char);
       continue;
     }
-    if (char === "(" || char === ")") {
+    if (char === "(" || char === ")" || char === ";") {
       tokens.push(char);
       index += 1;
       continue;
@@ -171,16 +171,51 @@ function isDestructiveAt(tokens: readonly string[], index: number): boolean {
   return DESTRUCTIVE_STATEMENTS.has(statement);
 }
 
+function splitStatements(tokens: readonly string[]): string[][] {
+  const statements: string[][] = [];
+  let current: string[] = [];
+  for (const token of tokens) {
+    if (token === ";") {
+      if (current.length > 0) {
+        statements.push(current);
+        current = [];
+      }
+      continue;
+    }
+    current.push(token);
+  }
+  if (current.length > 0) {
+    statements.push(current);
+  }
+
+  return statements;
+}
+
 /** SQL のステートメント種別から破壊的操作かどうかを判定します。 */
 export function classifySql(sql: string): SqlStatementInfo {
-  const tokens = tokenizeSql(sql);
-  const keywordIndex = tokens.findIndex((token) => token !== "(" && token !== ")");
-  const keyword = keywordIndex >= 0 ? (tokens[keywordIndex] ?? "") : "";
-  const destructive = keywordIndex >= 0 && isDestructiveAt(tokens, keywordIndex);
+  const statements = splitStatements(tokenizeSql(sql));
+  let firstKeyword = "";
+
+  for (const statementTokens of statements) {
+    const keywordIndex = statementTokens.findIndex((token) => token !== "(" && token !== ")");
+    if (keywordIndex < 0) {
+      continue;
+    }
+    const keyword = statementTokens[keywordIndex] ?? "";
+    if (firstKeyword === "") {
+      firstKeyword = keyword;
+    }
+    if (isDestructiveAt(statementTokens, keywordIndex)) {
+      return {
+        keyword,
+        destructive: true,
+      };
+    }
+  }
 
   return {
-    keyword,
-    destructive,
+    keyword: firstKeyword,
+    destructive: false,
   };
 }
 

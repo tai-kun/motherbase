@@ -169,7 +169,7 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
     readonly resolve: () => void;
   } | null>(null);
   const finishHistory = (token: number): void => {
-    const current = pendingHistory();
+    const current = untrack(() => pendingHistory());
     if (current?.token === token) {
       setPendingHistory(null);
       current.resolve();
@@ -543,7 +543,6 @@ export function LogsPage(props: LogsPageProps): JSX.Element {
               ref={setLogListElement}
               class={styles["logList"]}
               style={{
-                height: `${virtualizer.getTotalSize()}px`,
                 "--log-list-height": `${virtualizer.getTotalSize()}px`,
               }}
             >

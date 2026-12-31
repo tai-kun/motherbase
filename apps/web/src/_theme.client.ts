@@ -70,8 +70,24 @@ function isPersistedThemeJson(raw: string): boolean {
   return isPersistedThemePayload(parsed);
 }
 
+function safeGetStorageItem(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeRemoveStorageItem(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // 制限付き環境での SecurityError 等による起動クラッシュを防ぐ。
+  }
+}
+
 function discardPersistedTheme(reason: string): void {
-  window.localStorage.removeItem(THEME_STORAGE_KEY);
+  safeRemoveStorageItem(THEME_STORAGE_KEY);
   // 破損したテーマ設定を黙認せず、復旧したことを開発者へ可視化するための警告ログです。
   // oxlint-disable-next-line eslint/no-console
   console.warn(
@@ -84,7 +100,7 @@ function recoverPersistedThemeStorage(): void {
   if (typeof window === "undefined") {
     return;
   }
-  const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+  const raw = safeGetStorageItem(THEME_STORAGE_KEY);
   if (raw === null || isPersistedThemeJson(raw)) {
     return;
   }
@@ -133,9 +149,6 @@ if (typeof window !== "undefined") {
     const preference = storedPreference(event.newValue);
     if (preference === null) {
       return;
-    }
-    if (window.localStorage.getItem(THEME_STORAGE_KEY) !== event.newValue) {
-      window.localStorage.setItem(THEME_STORAGE_KEY, event.newValue);
     }
     setPreferenceState(preference);
   });
@@ -186,7 +199,7 @@ themeCollection.subscribeChanges(
 export function setThemePreference(preference: ThemePreference): void {
   const nextPreference = normalizePreference(preference);
   const existing = themeCollection.get("preference");
-  const persisted = window.localStorage.getItem(THEME_STORAGE_KEY);
+  const persisted = safeGetStorageItem(THEME_STORAGE_KEY);
   if (existing === undefined) {
     themeCollection.insert({
       id: "preference",
@@ -227,7 +240,7 @@ export function initSpectrumTheme(): void {
     root.classList.add(className);
   }
   recoverPersistedThemeStorage();
-  if (window.localStorage.getItem(THEME_STORAGE_KEY) === null) {
+  if (safeGetStorageItem(THEME_STORAGE_KEY) === null) {
     setPreferenceState("system");
   }
   const updateFromMedia = (): void => {

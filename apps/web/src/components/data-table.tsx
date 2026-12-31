@@ -49,7 +49,10 @@ export function DataTable<TData extends RowData>(props: DataTableProps<TData>): 
 
   return (
     <div class={shared["tableWrap"]}>
-      <table class={props.tableClass ?? shared["table"]}>
+      <table
+        role={props.getRowSelected !== undefined ? "grid" : undefined}
+        class={props.tableClass ?? shared["table"]}
+      >
         <caption class={shared["srOnly"]}>{props.caption}</caption>
         <thead>
           <For each={table.getHeaderGroups()}>

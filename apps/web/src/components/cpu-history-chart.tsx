@@ -1,7 +1,9 @@
 import { SolidUplot } from "@dschz/solid-uplot";
 import type { JSX } from "@solidjs/web";
+import { createMemo } from "solid-js";
 
 import { historyChartData } from "../_metrics.js";
+import { useThemePreference } from "../_theme.client.js";
 import { safeSyncRectPlugin } from "./_uplot-safe-sync-rect.js";
 
 import styles from "./cpu-history-chart.module.css";
@@ -35,6 +37,16 @@ function supportsCanvas2D(): boolean {
 
 /** CPU 使用率の履歴を uPlot で描画します。 */
 export function CpuHistoryChart(props: CpuHistoryChartProps): JSX.Element {
+  const themePreference = useThemePreference();
+  const colors = createMemo(() => {
+    void themePreference();
+
+    return {
+      fill: cssColor("--color-chart-fill", FALLBACK_FILL_COLOR),
+      line: cssColor("--color-chart-line", FALLBACK_LINE_COLOR),
+    };
+  });
+
   if (!supportsCanvas2D()) {
     return (
       <div role="img" class={styles["chart"]} aria-label="CPU 使用率の推移">
@@ -42,8 +54,6 @@ export function CpuHistoryChart(props: CpuHistoryChartProps): JSX.Element {
       </div>
     );
   }
-  const lineColor = cssColor("--color-chart-line", FALLBACK_LINE_COLOR);
-  const fillColor = cssColor("--color-chart-fill", FALLBACK_FILL_COLOR);
 
   return (
     <div role="img" class={styles["chart"]} aria-label="CPU 使用率の推移">
@@ -62,11 +72,15 @@ export function CpuHistoryChart(props: CpuHistoryChartProps): JSX.Element {
         series={[
           {},
           {
-            fill: fillColor,
+            get fill() {
+              return colors().fill;
+            },
             label: "CPU 使用率",
             width: 2,
             points: { show: false },
-            stroke: lineColor,
+            get stroke() {
+              return colors().line;
+            },
           },
         ]}
         plugins={[safeSyncRectPlugin]}
