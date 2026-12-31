@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -316,34 +317,44 @@ func (s *Server) startWorkerd(ctx context.Context, slot *workerdSlot, cfg *proto
 		cleanupOnError()
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		cleanupOnError()
-		return nil, err
+	type workerdStartResult struct {
+		proc *workerdProcess
+		err  error
 	}
-	proc := &workerdProcess{
-		pid:      cmd.Process.Pid,
-		addr:     net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
-		workload: cfg.Workload,
-		exited:   make(chan struct{}),
-	}
-
-	var readers sync.WaitGroup
-	readers.Add(2)
-	go func() {
-		defer readers.Done()
-		scanProcessLines(stdout, func(line string) {
-			s.logger.Debug("workerd stdout", "workload", cfg.Workload, "line", line)
-		})
-	}()
-	go func() {
-		defer readers.Done()
-		scanProcessLines(stderr, func(line string) {
-			s.logger.Warn("workerd stderr", "workload", cfg.Workload, "line", line)
-		})
-	}()
+	startCh := make(chan workerdStartResult, 1)
 	s.procWG.Add(1)
 	go func() {
 		defer s.procWG.Done()
+		// Pdeathsig fires when the creating OS thread exits, not the process.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if startErr := cmd.Start(); startErr != nil {
+			cleanupOnError()
+			startCh <- workerdStartResult{err: startErr}
+			return
+		}
+		proc := &workerdProcess{
+			pid:      cmd.Process.Pid,
+			addr:     net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+			workload: cfg.Workload,
+			exited:   make(chan struct{}),
+		}
+		var readers sync.WaitGroup
+		readers.Add(2)
+		go func() {
+			defer readers.Done()
+			scanProcessLines(stdout, func(line string) {
+				s.logger.Debug("workerd stdout", "workload", cfg.Workload, "line", line)
+			})
+		}()
+		go func() {
+			defer readers.Done()
+			scanProcessLines(stderr, func(line string) {
+				s.logger.Warn("workerd stderr", "workload", cfg.Workload, "line", line)
+			})
+		}()
+		startCh <- workerdStartResult{proc: proc}
+
 		waitErr := cmd.Wait()
 		proc.signalMu.Lock()
 		proc.exitErr = waitErr
@@ -356,6 +367,11 @@ func (s *Server) startWorkerd(ctx context.Context, slot *workerdSlot, cfg *proto
 		s.unregisterSession(nonce)
 		close(proc.exited)
 	}()
+	startRes := <-startCh
+	if startRes.err != nil {
+		return nil, startRes.err
+	}
+	proc := startRes.proc
 	memLimit := cfg.MemoryLimitBytes
 	if memLimit <= 0 {
 		memLimit = s.opts.MemoryLimitBytes

@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -448,13 +449,32 @@ func (r *runner) run(ctx context.Context) error {
 
 	logs := newLogSender(&r.opts, r.logger)
 	logs.start()
-	if err := cmd.Start(); err != nil {
+	type childStartResult struct {
+		pid int
+		err error
+	}
+	startCh := make(chan childStartResult, 1)
+	childDone := make(chan struct{})
+	go func() {
+		// Pdeathsig fires when the creating OS thread exits, not the process.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if startErr := cmd.Start(); startErr != nil {
+			startCh <- childStartResult{err: startErr}
+			return
+		}
+		startCh <- childStartResult{pid: cmd.Process.Pid}
+		<-childDone
+	}()
+	startRes := <-startCh
+	if startRes.err != nil {
 		close(logs.ch)
 		<-logs.done
 		logs.cancel()
-		return fmt.Errorf("pod: start child: %w", err)
+		return fmt.Errorf("pod: start child: %w", startRes.err)
 	}
-	pid := cmd.Process.Pid
+	defer close(childDone)
+	pid := startRes.pid
 	exitCh := reaper.Track(pid)
 	r.logger.Info("pod child started", "workload", r.opts.Workload, "pid", pid, "port", childPort, "runtime", r.boot.Runtime)
 
@@ -567,11 +587,22 @@ func (r *runner) run(ctx context.Context) error {
 	r.childExited.Store(true)
 	r.ready.Store(false)
 
+	_ = killWrapperTree(syscall.SIGKILL)
 	_ = stdoutPipe.Close()
 	_ = stderrPipe.Close()
-	readersWG.Wait()
+	readersDone := make(chan struct{})
+	go func() {
+		readersWG.Wait()
+		close(readersDone)
+	}()
+	readersTimer := time.NewTimer(2 * time.Second)
+	select {
+	case <-readersDone:
+		readersTimer.Stop()
+	case <-readersTimer.C:
+		r.logger.Warn("pod: timed out waiting for output readers to exit", "workload", r.opts.Workload)
+	}
 	_ = cmd.Process.Release()
-	_ = killWrapperTree(syscall.SIGKILL)
 
 	close(stopReady)
 	readyWG.Wait()
@@ -938,11 +969,30 @@ func writeCombinedCABundle(caFile string) (string, error) {
 	if len(systemPEM) == 0 {
 		return "", errors.New("no system CA bundle found (tried /etc/ssl/certs/ca-certificates.crt, /etc/pki/tls/certs/ca-bundle.crt, /etc/ssl/cert.pem)")
 	}
-	bundlePath := filepath.Join(os.TempDir(), "motherbase-ca-bundle.pem")
+	tmp, err := os.CreateTemp("", "motherbase-ca-bundle-*.pem")
+	if err != nil {
+		return "", fmt.Errorf("create combined CA bundle: %w", err)
+	}
+	bundlePath := tmp.Name()
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.Remove(bundlePath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return "", fmt.Errorf("chmod combined CA bundle: %w", err)
+	}
 	bundle := append(append([]byte{}, systemPEM...), caPEM...)
-	if err := os.WriteFile(bundlePath, bundle, 0o600); err != nil { //nolint:gosec // CA bundle contains no secrets; 0600 also satisfies gosec
+	if _, err := tmp.Write(bundle); err != nil {
+		_ = tmp.Close()
 		return "", fmt.Errorf("write combined CA bundle: %w", err)
 	}
+	if err := tmp.Close(); err != nil {
+		return "", fmt.Errorf("close combined CA bundle: %w", err)
+	}
+	keep = true
 	return bundlePath, nil
 }
 
