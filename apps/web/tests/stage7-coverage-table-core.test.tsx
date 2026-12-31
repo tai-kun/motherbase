@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { rowSortingFeature, createSortedRowModel } from "@tanstack/table-core";
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createRoot, createSignal } from "solid-js";
 import { test, expect, describe } from "vite-plus/test";
 
 import {
@@ -64,15 +64,21 @@ function createTestTable(): ReturnType<typeof createTable<typeof features, Perso
 
 void describe("Stage 7 カバレッジ: _table-core（flexRender / 仮想 atom / 再構築）", () => {
   test("flexRender は関数・文字列・要素・null をそれぞれ描画する", () => {
-    // Assert: 関数は props を渡して呼ぶ
-    expect(textOf(flexRender(boldTemplate, { label: "x" }))).toBe("x");
-    // 文字列・要素はそのまま返す
-    expect(flexRender("text", {})).toBe("text");
-    const element = <i>el</i>;
-    expect(flexRender(element, {})).toBe(element);
-    // undefined / null は null
-    expect(flexRender(undefined, {})).toBeNull();
-    expect(flexRender(null, {})).toBeNull();
+    createRoot((dispose) => {
+      try {
+        // Assert: 関数は props を渡して呼ぶ
+        expect(textOf(flexRender(boldTemplate, { label: "x" }))).toBe("x");
+        // 文字列・要素はそのまま返す
+        expect(flexRender("text", {})).toBe("text");
+        const element = <i>el</i>;
+        expect(flexRender(element, {})).toBe(element);
+        // undefined / null は null
+        expect(flexRender(undefined, {})).toBeNull();
+        expect(flexRender(null, {})).toBeNull();
+      } finally {
+        dispose();
+      }
+    });
   });
 
   test("renderHeader / renderCell は columnDef の header / cell テンプレートを描画する", () => {

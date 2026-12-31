@@ -61,7 +61,11 @@ function mountVirtualizer(withOptions: boolean): {
       >
         <div style={{ height: `${virtualizer.getTotalSize()}px` }}>
           <For each={virtualizer.getVirtualItems()}>
-            {(item) => <div data-key={item.key}>{item.index}</div>}
+            {(item) => (
+              <div data-key={item.key} data-index={item.index}>
+                {item.index}
+              </div>
+            )}
           </For>
         </div>
       </div>

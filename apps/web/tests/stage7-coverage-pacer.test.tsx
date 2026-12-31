@@ -13,38 +13,56 @@ void describe("Stage 7 カバレッジ: _pacer（debounce の flush・キャン�
     // Arrange
     vi.useFakeTimers();
     const fn = vi.fn<(value: string) => void>();
-    const debouncer = createDebouncer(fn, { wait: 100 });
+    let dispose!: () => void;
+    const debouncer = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
 
-    // Act: 連続呼び出し
-    debouncer.maybeExecute("a");
-    await vi.advanceTimersByTimeAsync(50);
-    debouncer.maybeExecute("b");
-    await vi.advanceTimersByTimeAsync(50);
+      return createDebouncer(fn, { wait: 100 });
+    });
 
-    // Assert: まだ flush されていない
-    expect(fn).not.toHaveBeenCalled();
+    try {
+      // Act: 連続呼び出し
+      debouncer.maybeExecute("a");
+      await vi.advanceTimersByTimeAsync(50);
+      debouncer.maybeExecute("b");
+      await vi.advanceTimersByTimeAsync(50);
 
-    // Act: wait 経過で flush
-    await vi.advanceTimersByTimeAsync(60);
+      // Assert: まだ flush されていない
+      expect(fn).not.toHaveBeenCalled();
 
-    // Assert: 最後の引数だけが実行される
-    expect(fn).toHaveBeenCalledTimes(1);
-    expect(fn).toHaveBeenCalledWith("b");
+      // Act: wait 経過で flush
+      await vi.advanceTimersByTimeAsync(60);
+
+      // Assert: 最後の引数だけが実行される
+      expect(fn).toHaveBeenCalledTimes(1);
+      expect(fn).toHaveBeenCalledWith("b");
+    } finally {
+      dispose();
+    }
   });
 
   test("cancel すると pending の実行が捨てられる", async () => {
     // Arrange
     vi.useFakeTimers();
     const fn = vi.fn<(value: string) => void>();
-    const debouncer = createDebouncer(fn, { wait: 100 });
+    let dispose!: () => void;
+    const debouncer = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
 
-    // Act
-    debouncer.maybeExecute("a");
-    debouncer.cancel();
-    await vi.advanceTimersByTimeAsync(500);
+      return createDebouncer(fn, { wait: 100 });
+    });
 
-    // Assert
-    expect(fn).not.toHaveBeenCalled();
+    try {
+      // Act
+      debouncer.maybeExecute("a");
+      debouncer.cancel();
+      await vi.advanceTimersByTimeAsync(500);
+
+      // Assert
+      expect(fn).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+    }
   });
 
   test("createDebouncedSignal は debounce 後に signal へ反映する", async () => {
