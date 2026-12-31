@@ -76,7 +76,7 @@ func TestHandleRuntimeLogsRequiresValidWorkloadToken(t *testing.T) {
 	}
 }
 
-func TestHandleRuntimeLogsRejectsOversizedMessageAtomically(t *testing.T) {
+func TestHandleRuntimeLogsTruncatesOversizedMessageSafely(t *testing.T) {
 	// Arrange
 	env, token := setupTokenExpiryEnv(t)
 	env.clock.Set(time.Now().UTC())
@@ -86,6 +86,7 @@ func TestHandleRuntimeLogsRejectsOversizedMessageAtomically(t *testing.T) {
 		Entries: []protocol.LogLine{
 			{Stream: "stdout", Message: "first-valid-entry"},
 			{Stream: "stderr", Message: strings.Repeat("x", maxRuntimeLogMessage+1)},
+			{Stream: "stdout", Message: strings.Repeat("b", maxRuntimeLogMessage)},
 		},
 	})
 	if err != nil {
@@ -96,40 +97,17 @@ func TestHandleRuntimeLogsRejectsOversizedMessageAtomically(t *testing.T) {
 	rec := postRuntimeLogs(env.srv, token, oversizedBatch)
 
 	// Assert
-	if rec.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("oversized status = %d, want 413; body = %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204; body = %s", rec.Code, rec.Body.String())
 	}
 	logs, err := env.srv.store.QueryLogs(context.Background(), store.LogFilter{Workload: "worker"})
 	if err != nil {
 		t.Fatalf("QueryLogs() error = %v", err)
 	}
-	if len(logs) != 0 {
-		t.Fatalf("persisted logs after rejected batch = %d, want 0 (must not partially persist)", len(logs))
+	if len(logs) != 3 {
+		t.Fatalf("persisted logs = %d, want 3", len(logs))
 	}
-
-	// Arrange: exact boundary length must succeed.
-	boundaryBatch, err := json.Marshal(protocol.LogBatch{
-		Workload: "worker",
-		Entries: []protocol.LogLine{
-			{Stream: "stdout", Message: strings.Repeat("b", maxRuntimeLogMessage)},
-		},
-	})
-	if err != nil {
-		t.Fatalf("marshal boundary log batch: %v", err)
-	}
-
-	// Act
-	okRec := postRuntimeLogs(env.srv, token, boundaryBatch)
-
-	// Assert
-	if okRec.Code != http.StatusNoContent {
-		t.Fatalf("boundary status = %d, want 204; body = %s", okRec.Code, okRec.Body.String())
-	}
-	logs, err = env.srv.store.QueryLogs(context.Background(), store.LogFilter{Workload: "worker"})
-	if err != nil {
-		t.Fatalf("QueryLogs() after boundary error = %v", err)
-	}
-	if len(logs) != 1 || len(logs[0].Message) != maxRuntimeLogMessage {
-		t.Fatalf("persisted boundary logs = %d, want 1 of len %d", len(logs), maxRuntimeLogMessage)
+	if logs[0].Message != "first-valid-entry" || len(logs[1].Message) != maxRuntimeLogMessage || len(logs[2].Message) != maxRuntimeLogMessage {
+		t.Fatalf("persisted lengths = [%d, %d, %d]", len(logs[0].Message), len(logs[1].Message), len(logs[2].Message))
 	}
 }

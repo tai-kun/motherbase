@@ -52,6 +52,11 @@ kv:
   cache: {}
 buckets:
   assets: {}
+workloads:
+  worker:
+    runtime: go-pod
+    artifact: dist/worker
+    visibility: public
 `
 	env.mustPush(servicesYAML, nil)
 

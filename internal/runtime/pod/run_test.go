@@ -711,6 +711,10 @@ func TestRunStagesArtifactFromReadOnlyDataDir(t *testing.T) {
 	if stagedInfo.Mode().Perm() != 0o700 {
 		t.Fatalf("staged go-pod artifact mode = %o, want 700", stagedInfo.Mode().Perm())
 	}
+	waitForLogs(t, fc, func(entries []protocol.LogLine) bool {
+		_, ok := findLogContaining(entries, "stdout", "helper ready")
+		return ok
+	})
 
 	// Act
 	cancel()
