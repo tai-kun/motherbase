@@ -101,8 +101,12 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !s.bucketExists(bucket) {
-		writeS3Error(w, r, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist.")
-		return
+		if r.Method == http.MethodPut && key != "" && s.bucketPurged(bucket) && s.bucketDeclared(bucket) {
+			s.clearPurgedBucket(bucket)
+		} else {
+			writeS3Error(w, r, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist.")
+			return
+		}
 	}
 
 	switch r.Method {
@@ -257,9 +261,6 @@ func (s *Service) handleGetObject(w http.ResponseWriter, r *http.Request, bucket
 }
 
 func (s *Service) handlePutObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	if s.bucketPurged(bucket) && s.bucketDeclared(bucket) {
-		s.clearPurgedBucket(bucket)
-	}
 	if r.ContentLength > s.maxObjectBytes {
 		writeS3HTTPError(w, r, entityTooLarge())
 		return
