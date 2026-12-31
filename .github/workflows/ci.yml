@@ -243,10 +243,22 @@ jobs:
           pnpm install --frozen-lockfile
 
       - name: Install Playwright browsers and system deps
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
+        run: |
+          pnpm exec playwright install --with-deps chromium firefox webkit
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
       - name: Run browser E2E tests
         run: mise run e2e:render
+
+      - name: Upload Playwright test results on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-test-results
+          path: tests/browser/test-results
+          retention-days: 7
+          if-no-files-found: ignore
 
   e2e-k3d:
     name: E2E (k3d)

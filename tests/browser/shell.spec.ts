@@ -322,6 +322,7 @@ test("revision chip follows external config push and dark shell controls meet co
 
   // Assert
   await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveClass(/\bspectrum--dark\b/u);
   const darkBackground = await page.evaluate(() => {
     const probe = document.createElement("div");
     probe.style.backgroundColor = "var(--color-bg)";
