@@ -257,6 +257,9 @@ func (s *Service) handleGetObject(w http.ResponseWriter, r *http.Request, bucket
 }
 
 func (s *Service) handlePutObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
+	if s.bucketPurged(bucket) && s.bucketDeclared(bucket) {
+		s.clearPurgedBucket(bucket)
+	}
 	if r.ContentLength > s.maxObjectBytes {
 		writeS3HTTPError(w, r, entityTooLarge())
 		return

@@ -21,16 +21,26 @@ func (s *Store) SavePasskeyCredential(ctx context.Context, userID, credentialID,
 		return fmt.Errorf("%w: user id, credential id, and credential json are required", ErrInvalid)
 	}
 	now = normalizeNow(now)
-	_, err := s.db.ExecContext(ctx, `
+	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO passkey_credentials (credential_id, user_id, credential_json, created_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(credential_id) DO UPDATE SET
-			user_id = excluded.user_id,
 			credential_json = excluded.credential_json,
-			created_at = excluded.created_at`,
+			created_at = excluded.created_at
+		WHERE passkey_credentials.user_id = excluded.user_id`,
 		credentialID, userID, credentialJSON, unixNanos(now),
 	)
-	return mapError(err)
+	if err != nil {
+		return mapError(err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: save passkey credential: %w", err)
+	}
+	if affected == 0 {
+		return fmt.Errorf("%w: passkey credential already belongs to another user", ErrConflict)
+	}
+	return nil
 }
 
 // PasskeyCredentials returns stored credential JSON blobs for a user.
