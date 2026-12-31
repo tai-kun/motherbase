@@ -162,8 +162,8 @@ mise run mb -- token create <name> --role operator
    `motherbase.yaml` でも同じ `gateway.tls` 値を維持してください（`mode` / `email` / `domains` / `storage_dir` の変更は push で拒否されます）。
 2. `gateway.tls.storage_dir` は永続ボリューム `motherbase-data`（`/var/lib/motherbase` にマウント）内の専用パスに配置します。省略時は `/var/lib/motherbase/acme` です。ルートファイルシステムは読み取り専用のため、指定する場合は `/var/lib/motherbase/` 配下を指定してください。証明書・アカウント鍵は control の再起動後も保持されます。
 3. 443 公開と HTTP-01 チャレンジ経路:
-   - k3d: `mb init` は k3d の `--host-port`（既定は空きポート自動選択）に加え、ACME 時にホストの 443 番を load balancer の 443 番（control Service 443 → gateway `:8080`）へマッピングします。HTTP は Service 80 → gateway `:8080` で `/.well-known/acme-challenge/` に応答し、HTTPS は 443 → gateway `:8080` で TLS 終端します。内部通信用の TLS リスナーは 8443 番で公開します（内部 control URL は `https://motherbase-control:8443`）。ホスト 443 が使用中の場合は解放するか、別ホスト/環境を使用してください。既存の k3d クラスタにはポートマッピングが自動追加されないため、必要なら `mb init` で作り直してください。
-   - k3s: `motherbase-control` Service は 80 → 8080（HTTP）と 443 → 8080（HTTPS/ACME TLS）を公開し、内部通信用の TLS リスナーは 8443 番で公開します（クラスタ内の control URL は `https://motherbase-control:8443`）。Ingress `motherbase` には `/.well-known/acme-challenge/` のパスを control Service 80 番へルーティングするルールを含めています。
+   - k3d: `mb init` は k3d の `--host-port`（既定は空きポート自動選択）に加え、ACME 時にホストの 443 番を load balancer の 443 番（control Service 443 → targetPort: 8443 の内部 TLS）へマッピングします。HTTP は Service 80 → gateway `:8080` で `/.well-known/acme-challenge/` に応答し、HTTPS/内部通信用 TLS は Service 443 → control pod `:8443` で公開します（クラスタ内の control URL は `https://motherbase-control:443`）。ホスト 443 が使用中の場合は解放するか、別ホスト/環境を使用してください。既存の k3d クラスタにはポートマッピングが自動追加されないため、必要なら `mb init` で作り直してください。
+   - k3s: `motherbase-control` Service は 80 → 8080（HTTP）と 443 → 8443（内部 TLS）を公開します（クラスタ内の control URL は `https://motherbase-control:443`）。Ingress `motherbase` には `/.well-known/acme-challenge/` のパスを control Service 80 番へルーティングするルールを含めています。
    - gateway は HTTP リクエストと TLS ClientHello（HTTP-01 / TLS-ALPN-01 を含む）を判別して処理し、certmagic の HTTP-01 ハンドラーで `/.well-known/acme-challenge/` に応答します。HTTP の readiness / liveness probe も従来どおり `:8080` のまま動作します。
 4. 再起動後、`https://<domain>/` へ接続して証明書が提示されることを確認します。ACME の実発行には公開 DNS と外部 ACME サーバーへの到達（control から外向き 443/TCP）が必要です。
 

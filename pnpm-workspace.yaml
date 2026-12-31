@@ -27,6 +27,10 @@ overrides:
   # 経路は apps/web > @tanstack/solid-form > vite-plugin-solid > babel-preset-solid
   # > babel-plugin-jsx-dom-expressions > parse5 のビルド時依存。5.x/6.x は非該当のため対象外。
   "parse5@>=7.0.0 <8.1.1": "8.1.1"
+  # GHSA-8862-65x6-997w / GHSA-25qv-j4h4-x525 (high, DoS): ws >=8.0.0 <8.23.4 を 8.23.4 へ強制。
+  "ws@>=8.0.0 <8.23.4": "8.23.4"
+  # GHSA-q375-c72j-q2hj / GHSA-h4px-73qx-fmc4 (low): tar >=8.0.0 <8.2.2 を 8.2.2 へ強制。
+  "tar@>=8.0.0 <8.2.2": "8.2.2"
 
 trustPolicy: no-downgrade
 trustPolicyExcludePrune: true
@@ -66,7 +70,7 @@ catalog:
   playwright: 1.66.0
   solid-js: 2.0.5
   uplot: 1.6.32
-  vite-plus: 1.10.0
+  vite-plus: 1.12.0
   vitest: 5.1.2
 permissions:
   "@bufbuild/buf":
