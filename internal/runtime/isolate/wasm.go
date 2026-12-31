@@ -143,6 +143,8 @@ func (s *Server) wasmCache() wazero.CompilationCache {
 }
 
 func (s *Server) pruneWasmCacheDir() {
+	s.wasmPruneMu.Lock()
+	defer s.wasmPruneMu.Unlock()
 	limit := s.opts.WasmCacheMaxBytes
 	if limit <= 0 || s.wasmCacheDir == "" {
 		return
@@ -204,7 +206,15 @@ func (s *Server) handleWasm(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 
-	headersJSON, err := json.Marshal(r.Header)
+	filteredHeaders := make(http.Header, len(r.Header))
+	for key, values := range r.Header {
+		lower := strings.ToLower(key)
+		if lower == "authorization" || lower == "cookie" || strings.HasPrefix(lower, "x-motherbase-") {
+			continue
+		}
+		filteredHeaders[key] = values
+	}
+	headersJSON, err := json.Marshal(filteredHeaders)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request headers")
 		return
