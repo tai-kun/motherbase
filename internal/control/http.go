@@ -430,6 +430,26 @@ func (s *Server) workloadTokenAuthorized(token, workloadName string) bool {
 	return constantTimeEqual(token, WorkloadBootstrapToken(s.opts.InternalSecret, workloadName))
 }
 
+func (s *Server) anyWorkloadTokenAuthorized(token string) bool {
+	if token == "" {
+		return false
+	}
+	snap := s.currentState()
+	if snap == nil || snap.revision.UpdatedAt.IsZero() {
+		return false
+	}
+	if s.now().After(snap.revision.UpdatedAt.Add(workloadBootstrapTokenTTL)) {
+		return false
+	}
+	matched := false
+	for workloadName := range snap.spec.Workloads {
+		if constantTimeEqual(token, WorkloadBootstrapToken(s.opts.InternalSecret, workloadName)) {
+			matched = true
+		}
+	}
+	return matched
+}
+
 func artifactFetchPath(workload, digest string) string {
 	return "/internal/runtime/artifact/" + url.PathEscape(workload) + "?digest=" + url.QueryEscape(digest)
 }
@@ -636,7 +656,8 @@ func (s *Server) handleRuntimeLogs(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, "POST")
 		return
 	}
-	if strings.TrimSpace(r.Header.Get(protocol.WorkloadTokenHeader)) == "" {
+	token := strings.TrimSpace(r.Header.Get(protocol.WorkloadTokenHeader))
+	if !s.anyWorkloadTokenAuthorized(token) {
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
@@ -667,6 +688,12 @@ func (s *Server) handleRuntimeLogs(w http.ResponseWriter, r *http.Request) {
 	if len(batch.Entries) > maxRuntimeLogEntries {
 		writeJSONError(w, http.StatusRequestEntityTooLarge, "too many log entries")
 		return
+	}
+	for i := range batch.Entries {
+		if len(batch.Entries[i].Message) > maxRuntimeLogMessage {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "log message too large")
+			return
+		}
 	}
 	now := s.now()
 	for i := range batch.Entries {
