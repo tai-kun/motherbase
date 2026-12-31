@@ -110,6 +110,7 @@ type Server struct {
 	evictDone chan struct{}
 
 	wasmMu               sync.Mutex
+	wasmPruneMu          sync.Mutex
 	wasmArtifacts        map[string]*wasmArtifactEntry
 	wasmCompilationCache wazero.CompilationCache
 	wasmCacheDir         string
@@ -349,10 +350,11 @@ func (s *Server) Close(ctx context.Context) error {
 
 	s.baseCancel()
 	s.killAllWorkerd()
-	<-drained
+	const forceCloseGrace = 2 * time.Second
+	waitChanWithTimeout(drained, forceCloseGrace)
 	_ = s.proxySrv.Close()
-	<-s.proxyDone
-	<-s.proxyShutdown
+	waitChanWithTimeout(s.proxyDone, forceCloseGrace)
+	waitChanWithTimeout(s.proxyShutdown, forceCloseGrace)
 	s.killAllWorkerd()
 	s.procWG.Wait()
 	<-s.evictDone
@@ -366,6 +368,15 @@ func (s *Server) Close(ctx context.Context) error {
 		return ctx.Err()
 	}
 	return nil
+}
+
+func waitChanWithTimeout(ch <-chan struct{}, timeout time.Duration) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ch:
+	case <-timer.C:
+	}
 }
 
 func (s *Server) closeWasmResources() {

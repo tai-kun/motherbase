@@ -96,8 +96,8 @@ func (b *bindingSession) tokenForRequest(ctx context.Context) (string, error) {
 
 	b.mu.Lock()
 	if err == nil && cfg != nil &&
-		(cfg.Workload == "" || cfg.Workload == b.workload) &&
-		(cfg.ArtifactDigest == "" || cfg.ArtifactDigest == b.digest) && cfg.CapabilityToken != "" {
+		cfg.Workload == b.workload &&
+		cfg.ArtifactDigest == b.digest && cfg.CapabilityToken != "" {
 		b.token = cfg.CapabilityToken
 		b.expiresAt, b.hasExpiry = parseExpiresAt(cfg.CapabilityExpiresAt)
 	}
