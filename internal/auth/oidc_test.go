@@ -478,7 +478,9 @@ func TestOIDCViewerAndClaims(t *testing.T) {
 		t.Errorf("fallback username lookup error = %v", err)
 	}
 
-	// Act: username fallback to sub when email absent
+	// Act: username fallback to sub when email absent (require_email_verified=false)
+	spec.Auth.Builtin.OIDC.RequireEmailVerified = false
+	env.setSpec(spec)
 	flow = startOIDCFlow(t, env, "")
 	fake.configure("mb-client", "s3cret", flow.authURL.Query().Get("code_challenge"), flow.nonce, map[string]any{
 		"sub": "sub-only-123",

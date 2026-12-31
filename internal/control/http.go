@@ -689,12 +689,6 @@ func (s *Server) handleRuntimeLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusRequestEntityTooLarge, "too many log entries")
 		return
 	}
-	for i := range batch.Entries {
-		if len(batch.Entries[i].Message) > maxRuntimeLogMessage {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "log message too large")
-			return
-		}
-	}
 	now := s.now()
 	for i := range batch.Entries {
 		line := batch.Entries[i]
