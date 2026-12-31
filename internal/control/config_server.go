@@ -358,7 +358,7 @@ func sensitiveConfigPath(path string) bool {
 			return false
 		}
 		switch parts[1] {
-		case "tls", "cors", "security_headers", "rate_limit":
+		case "tls", "cors", "security_headers", "rate_limit", "admin_host":
 			return true
 		}
 	case "workloads":
