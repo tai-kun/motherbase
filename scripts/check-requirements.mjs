@@ -544,9 +544,11 @@ function getReleaseBlockers(ledger, stackData) {
 
   const stackEntries = Array.isArray(stackData)
     ? stackData
-    : isPlainObject(stackData) && Array.isArray(stackData.entries)
-      ? stackData.entries
-      : [];
+    : isPlainObject(stackData) && Array.isArray(stackData.stack)
+      ? stackData.stack
+      : isPlainObject(stackData) && Array.isArray(stackData.entries)
+        ? stackData.entries
+        : [];
 
   const stackBlockers = stackEntries
     .filter(
