@@ -54,22 +54,18 @@ function joinClass(base: string, extra: string | undefined): string {
 
 /** Spectrum 2 トークンでテーマ付けした ui-sdk Tabs です。 */
 export function Tabs(props: TabsProps): JSX.Element {
+  const rest = omit(props, "ariaLabel", "tabs", "defaultValue", "onValueChange", "class");
   const selectedDefault = (): string | null => props.defaultValue ?? props.tabs[0]?.id ?? null;
-  const options = () => ({
-    ...(props.value !== undefined ? { value: props.value } : null),
-    defaultValue: selectedDefault(),
-    ...(props.onValueChange !== undefined
-      ? { onValueChange: (value: string | null) => props.onValueChange?.(value) }
-      : null),
-    ...(props.orientation !== undefined ? { orientation: props.orientation } : null),
-    ...(props.activation !== undefined ? { activation: props.activation } : null),
-    ...(props.loop !== undefined ? { loop: props.loop } : null),
-    ...(props.hiddenUntilFound !== undefined ? { hiddenUntilFound: props.hiddenUntilFound } : null),
-    class: joinClass(styles["tabs"] ?? "", props.class),
-  });
 
   return (
-    <UiTabs {...options()}>
+    <UiTabs
+      {...rest}
+      defaultValue={props.value === undefined ? selectedDefault() : undefined}
+      onValueChange={
+        props.onValueChange === undefined ? undefined : (value) => props.onValueChange?.(value)
+      }
+      class={joinClass(styles["tabs"] ?? "", props.class)}
+    >
       <UiTabsList class={styles["list"] ?? ""} aria-label={props.ariaLabel}>
         <For each={props.tabs}>
           {(tab) => (

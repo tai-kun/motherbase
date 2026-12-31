@@ -111,6 +111,43 @@ func TestWasmEchoInvocation(t *testing.T) {
 	}
 }
 
+func TestWasmStripsSensitiveHeadersFromMBHeadersJSON(t *testing.T) {
+	// Arrange
+	cfg := baseWasmConfig()
+	server := newWasmTestServer(t, cfg, nil)
+
+	// Act
+	rec := invokeWasm(t, server, cfg, http.MethodGet, "/headers", "", map[string]string{
+		"Authorization":         "Bearer top-secret",
+		"Cookie":                "session=secret-cookie",
+		"X-MotherBase-Internal": "internal-val",
+		"x-motherbase-workload": "api",
+		"X-Custom":              "visible",
+	})
+
+	// Assert
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201 (%s)", rec.Code, rec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode guest body: %v (%s)", err, rec.Body.String())
+	}
+	headersJSON, _ := payload["headers"].(string)
+	var headers map[string][]string
+	if err := json.Unmarshal([]byte(headersJSON), &headers); err != nil {
+		t.Fatalf("decode MB_HEADERS_JSON: %v", err)
+	}
+	for _, forbidden := range []string{"Authorization", "Cookie", "X-Motherbase-Internal", "X-Motherbase-Workload"} {
+		if _, found := headers[forbidden]; found {
+			t.Errorf("sensitive header %q leaked into MB_HEADERS_JSON: %v", forbidden, headers)
+		}
+	}
+	if values := headers["X-Custom"]; len(values) != 1 || values[0] != "visible" {
+		t.Fatalf("X-Custom header = %v, want [visible]", values)
+	}
+}
+
 func TestWasmMinimalAndBinaryEnvelopes(t *testing.T) {
 	t.Run("minimal defaults status 200", func(t *testing.T) {
 		cfg := baseWasmConfig()

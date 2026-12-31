@@ -101,8 +101,12 @@ func (s *Service) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !s.bucketExists(bucket) {
-		writeS3Error(w, r, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist.")
-		return
+		if r.Method == http.MethodPut && key != "" && s.bucketPurged(bucket) && s.bucketDeclared(bucket) {
+			s.clearPurgedBucket(bucket)
+		} else {
+			writeS3Error(w, r, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist.")
+			return
+		}
 	}
 
 	switch r.Method {

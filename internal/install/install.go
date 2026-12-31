@@ -139,6 +139,9 @@ func normalizeOptions(opts *Options) error {
 	if strings.TrimSpace(opts.ClusterName) == "" {
 		return errors.New("cluster name must not be empty")
 	}
+	if !dnsLabelRE.MatchString(opts.ClusterName) {
+		return fmt.Errorf("invalid cluster name %q: must be a DNS-1123 label", opts.ClusterName)
+	}
 	if strings.TrimSpace(opts.Image) == "" {
 		return errors.New("image must not be empty")
 	}

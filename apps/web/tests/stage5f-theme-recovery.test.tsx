@@ -190,4 +190,63 @@ void describe("Stage 5f: テーマ storage の異常系からの復旧", () => {
     expect(theme.getThemePreference()).toBe("light");
     expect(document.documentElement.className).toContain("spectrum--light");
   });
+
+  test("localStorage.getItem が SecurityError を送出しても例外を投げずデフォルトテーマへフォールバックする", async () => {
+    // Arrange
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("Storage access denied", "SecurityError");
+    });
+
+    // Act
+    const theme = await loadFreshThemeClient();
+
+    // Assert
+    expect(() => {
+      theme.initSpectrumTheme();
+    }).not.toThrow();
+    expect(theme.getThemePreference()).toBe("system");
+    expect(document.documentElement.className).toContain("spectrum--light");
+    expect(() => {
+      theme.setThemePreference("dark");
+    }).not.toThrow();
+    expect(theme.getThemePreference()).toBe("dark");
+  });
+
+  test("localStorage.removeItem が SecurityError を送出しても破損復旧で例外を投げず system に戻る", async () => {
+    // Arrange
+    window.localStorage.setItem(THEME_STORAGE_KEY, '{"preference":');
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("Storage access denied", "SecurityError");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    // Act
+    const theme = await loadFreshThemeClient();
+
+    // Assert
+    expect(() => {
+      theme.initSpectrumTheme();
+    }).not.toThrow();
+    expect(theme.getThemePreference()).toBe("system");
+    expect(document.documentElement.className).toContain("spectrum--light");
+    expect(warn).toHaveBeenCalled();
+  });
+
+  test("storage イベントで破損値受信時に removeItem が SecurityError でも例外を投げない", async () => {
+    // Arrange
+    const theme = await loadFreshThemeClient();
+    theme.initSpectrumTheme();
+    theme.setThemePreference("dark");
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("Storage access denied", "SecurityError");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    // Act / Assert
+    expect(() => {
+      dispatchStorageEvent(THEME_STORAGE_KEY, "not-json");
+    }).not.toThrow();
+    expect(theme.getThemePreference()).toBe("system");
+    expect(warn).toHaveBeenCalled();
+  });
 });

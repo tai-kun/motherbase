@@ -1809,3 +1809,44 @@ func requireWorkloadURLOutput(t *testing.T, out string) {
 		t.Fatalf("install summary does not output a workload URL: %s", out)
 	}
 }
+
+func TestNormalizeOptionsRejectsInvalidClusterName(t *testing.T) {
+	// Arrange
+	invalid := []string{
+		"   ",
+		"-leading",
+		"trailing-",
+		"UpperCase",
+		"has_underscore",
+		"has space",
+		"a.b",
+	}
+	for _, name := range invalid {
+		t.Run("reject/"+name, func(t *testing.T) {
+			opts := Options{ClusterName: name, HostPort: 8080}
+
+			// Act
+			err := normalizeOptions(&opts)
+
+			// Assert
+			if err == nil {
+				t.Fatalf("normalizeOptions(ClusterName=%q) error = nil, want error", name)
+			}
+		})
+	}
+
+	valid := []string{"a", "mb-test", "cluster-1"}
+	for _, name := range valid {
+		t.Run("accept/"+name, func(t *testing.T) {
+			opts := Options{ClusterName: name, HostPort: 8080}
+
+			// Act
+			err := normalizeOptions(&opts)
+
+			// Assert
+			if err != nil {
+				t.Fatalf("normalizeOptions(ClusterName=%q) error = %v, want nil", name, err)
+			}
+		})
+	}
+}

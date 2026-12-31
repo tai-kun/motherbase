@@ -129,11 +129,10 @@ func (s *Store) SecretVersions(ctx context.Context, name string) ([]SecretCipher
 // ListSecretMetadata lists metadata for all secrets sorted by name.
 func (s *Store) ListSecretMetadata(ctx context.Context) ([]SecretMetadata, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT sv.name, sv.version, sv.updated_at, MIN(v.version)
+		SELECT sv.name, sv.version, sv.updated_at,
+			COALESCE((SELECT MAX(prev.version) FROM secret_versions prev WHERE prev.name = sv.name AND prev.version < sv.version), 0)
 		FROM secret_versions sv
-		JOIN secret_versions v ON v.name = sv.name
 		WHERE sv.version = (SELECT MAX(latest.version) FROM secret_versions latest WHERE latest.name = sv.name)
-		GROUP BY sv.name, sv.version, sv.updated_at
 		ORDER BY sv.name ASC`)
 	if err != nil {
 		return nil, mapError(err)
@@ -144,17 +143,15 @@ func (s *Store) ListSecretMetadata(ctx context.Context) ([]SecretMetadata, error
 		var (
 			meta      SecretMetadata
 			maxVer    uint32
-			minVer    uint32
+			prevVer   uint32
 			updatedAt int64
 		)
-		if err := rows.Scan(&meta.Name, &maxVer, &updatedAt, &minVer); err != nil {
+		if err := rows.Scan(&meta.Name, &maxVer, &updatedAt, &prevVer); err != nil {
 			return nil, mapError(err)
 		}
 		meta.Generation = maxVer
 		meta.ActiveVersion = maxVer
-		if minVer < maxVer {
-			meta.PreviousVersion = maxVer - 1
-		}
+		meta.PreviousVersion = prevVer
 		meta.UpdatedAt = fromUnixNanos(updatedAt)
 		metas = append(metas, meta)
 	}

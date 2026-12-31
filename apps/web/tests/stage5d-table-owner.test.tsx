@@ -15,6 +15,7 @@ import {
 } from "@motherbase/api";
 import { vi, test, expect, describe } from "vite-plus/test";
 
+import { DataTable, tableFeatures, createColumnHelper } from "../src/components/data-table.js";
 import { S3Page } from "../src/screens/s3-page.js";
 import { SecretsPage } from "../src/screens/secrets-page.js";
 import { TokensPage } from "../src/screens/tokens-page.js";
@@ -22,6 +23,7 @@ import { WorkloadsPage } from "../src/screens/workloads-page.js";
 import { waitFor } from "./_dom.js";
 import { fakeBucket, fakeObject, fakeWorkload, createFakeClients } from "./_fake-clients.js";
 import { mountWithQueryClient } from "./_query.js";
+import { mount } from "./_render.js";
 
 const testsDir = import.meta.dirname;
 const srcDir = resolve(testsDir, "..", "src");
@@ -215,5 +217,51 @@ void describe("Stage 5d: データテーブル表示の単一オーナー化（T
       "ETag",
       "操作",
     ]);
+  });
+
+  test("DataTable は getRowSelected 指定時のみ table に role='grid' を付与する", () => {
+    // Arrange
+    interface Row {
+      readonly id: string;
+      readonly name: string;
+    }
+    const features = tableFeatures({});
+    const columnHelper = createColumnHelper<typeof features, Row>();
+    const columns = columnHelper.columns([columnHelper.accessor("name", { header: "名前" })]);
+    const rows: Row[] = [
+      {
+        id: "1",
+        name: "alpha",
+      },
+      {
+        id: "2",
+        name: "beta",
+      },
+    ];
+
+    // Act: getRowSelected あり
+    const selectableView = mount(() => (
+      <DataTable
+        data={rows}
+        caption="選択可能な一覧"
+        columns={columns}
+        getRowSelected={(row) => (row.id === "1" ? "true" : "false")}
+      />
+    ));
+
+    // Assert
+    expect(selectableView.container.querySelector("table")?.getAttribute("role")).toBe("grid");
+    expect(
+      selectableView.container.querySelectorAll("tbody tr")[0]?.getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      selectableView.container.querySelectorAll("tbody tr")[1]?.getAttribute("aria-selected"),
+    ).toBe("false");
+
+    // Act: getRowSelected なし
+    const plainView = mount(() => <DataTable data={rows} caption="通常の一覧" columns={columns} />);
+
+    // Assert
+    expect(plainView.container.querySelector("table")?.hasAttribute("role")).toBe(false);
   });
 });

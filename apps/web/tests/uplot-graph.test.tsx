@@ -10,6 +10,7 @@ import type { AlignedData } from "uplot";
 import { vi, test, expect, describe } from "vite-plus/test";
 
 import { appendHistory, historyChartData } from "../src/_metrics.js";
+import { setThemePreference } from "../src/_theme.client.js";
 import { CpuHistoryChart } from "../src/components/cpu-history-chart.js";
 import { OverviewPage } from "../src/screens/overview-page.js";
 import { waitFor } from "./_dom.js";
@@ -230,5 +231,60 @@ void describe("uPlot グラフ", () => {
     expect(view.container.querySelector("svg polyline")).toBeNull();
     expect(view.container.querySelector("svg polygon")).toBeNull();
     expect(view.container.textContent).toContain("node-1");
+  });
+
+  test("CpuHistoryChart はテーマ切替後に CSS 変数色の最新値へ追従する", async () => {
+    // Arrange
+    let palette = {
+      fill: "rgba(17, 34, 51, 0.12)",
+      line: "#112233",
+    };
+    const readValues: { fill: string[]; line: string[] } = {
+      fill: [],
+      line: [],
+    };
+    const originalGetComputedStyle = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudoElt) => {
+      const style = originalGetComputedStyle(element, pseudoElt);
+      const originalGetPropertyValue = style.getPropertyValue.bind(style);
+      vi.spyOn(style, "getPropertyValue").mockImplementation((name: string): string => {
+        if (name === "--color-chart-line") {
+          readValues.line.push(palette.line);
+          return palette.line;
+        }
+        if (name === "--color-chart-fill") {
+          readValues.fill.push(palette.fill);
+          return palette.fill;
+        }
+        return originalGetPropertyValue(name);
+      });
+      return style;
+    });
+
+    try {
+      setThemePreference("light");
+      const view = mount(() => <CpuHistoryChart values={buildCpuHistory([10, 40, 80])} />);
+      await waitFor(() => {
+        expect(view.container.querySelector(".solid-uplot canvas")).not.toBeNull();
+      });
+      expect(readValues.line).toContain("#112233");
+      expect(readValues.fill).toContain("rgba(17, 34, 51, 0.12)");
+
+      // Act: テーマ切替に合わせて CSS 変数の値を差し替える
+      palette = {
+        fill: "rgba(68, 221, 170, 0.25)",
+        line: "#44ddaa",
+      };
+      setThemePreference("dark");
+
+      // Assert: テーマ変更後に最新の色を再取得している
+      await waitFor(() => {
+        expect(readValues.line.at(-1)).toBe("#44ddaa");
+        expect(readValues.fill.at(-1)).toBe("rgba(68, 221, 170, 0.25)");
+      });
+    } finally {
+      spy.mockRestore();
+      setThemePreference("system");
+    }
   });
 });

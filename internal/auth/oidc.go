@@ -51,6 +51,12 @@ type oidcProviderEntry struct {
 	provider *oidc.Provider
 }
 
+type oidcProviderFlight struct {
+	done     chan struct{}
+	provider *oidc.Provider
+	err      error
+}
+
 type flexibleBool bool
 
 func (b *flexibleBool) UnmarshalJSON(data []byte) error {
@@ -170,29 +176,54 @@ func (s *Service) consumeOIDCState(state string) (oidcFlowState, bool) {
 
 func (s *Service) oidcProvider(ctx context.Context, issuer string) (*oidc.Provider, error) {
 	s.oidcProviderMu.Lock()
-	defer s.oidcProviderMu.Unlock()
 	if entry, ok := s.oidcProviders[issuer]; ok {
 		s.touchOIDCProviderLocked(issuer)
+		s.oidcProviderMu.Unlock()
 		return entry.provider, nil
 	}
-	discoveryCtx, cancel := context.WithTimeout(ctx, oidcDiscoveryTimeout)
-	defer cancel()
+	if s.oidcProviderInflight == nil {
+		s.oidcProviderInflight = make(map[string]*oidcProviderFlight)
+	}
+	if flight, ok := s.oidcProviderInflight[issuer]; ok {
+		s.oidcProviderMu.Unlock()
+		select {
+		case <-flight.done:
+			return flight.provider, flight.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	flight := &oidcProviderFlight{done: make(chan struct{})}
+	s.oidcProviderInflight[issuer] = flight
+	s.oidcProviderMu.Unlock()
+
+	discoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), oidcDiscoveryTimeout)
 	provider, err := oidc.NewProvider(discoveryCtx, issuer)
-	if err != nil {
-		return nil, err
+	cancel()
+
+	flight.provider = provider
+	flight.err = err
+
+	s.oidcProviderMu.Lock()
+	delete(s.oidcProviderInflight, issuer)
+	if err == nil {
+		if entry, ok := s.oidcProviders[issuer]; ok {
+			s.touchOIDCProviderLocked(issuer)
+			flight.provider = entry.provider
+		} else {
+			for len(s.oidcProviderOrder) >= oidcProviderCacheMax {
+				oldest := s.oidcProviderOrder[0]
+				s.oidcProviderOrder = s.oidcProviderOrder[1:]
+				delete(s.oidcProviders, oldest)
+			}
+			s.oidcProviders[issuer] = &oidcProviderEntry{provider: provider}
+			s.oidcProviderOrder = append(s.oidcProviderOrder, issuer)
+		}
 	}
-	if entry, ok := s.oidcProviders[issuer]; ok {
-		s.touchOIDCProviderLocked(issuer)
-		return entry.provider, nil
-	}
-	for len(s.oidcProviderOrder) >= oidcProviderCacheMax {
-		oldest := s.oidcProviderOrder[0]
-		s.oidcProviderOrder = s.oidcProviderOrder[1:]
-		delete(s.oidcProviders, oldest)
-	}
-	s.oidcProviders[issuer] = &oidcProviderEntry{provider: provider}
-	s.oidcProviderOrder = append(s.oidcProviderOrder, issuer)
-	return provider, nil
+	close(flight.done)
+	s.oidcProviderMu.Unlock()
+
+	return flight.provider, flight.err
 }
 
 func (s *Service) touchOIDCProviderLocked(issuer string) {
@@ -563,7 +594,7 @@ func (s *Service) HandleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	emailVerified := bool(claims.EmailVerified)
 	preferredUsername := strings.TrimSpace(claims.PreferredUsername)
 	cfg := spec.Auth.Builtin.OIDC
-	if email != "" && cfg.RequireEmailVerified && !emailVerified {
+	if cfg.RequireEmailVerified && (email == "" || !emailVerified) {
 		s.opts.Logger.Debug("oidc email is not verified")
 		reject(http.StatusUnauthorized, "oidc authentication failed")
 		return

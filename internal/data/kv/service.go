@@ -39,6 +39,7 @@ func NewServiceWithStore(store *Store, opts Options) *Service { //nolint:gocriti
 	if store == nil {
 		store = New(opts)
 	} else {
+		store.countMu.Lock()
 		if opts.MaxKeyBytes > 0 {
 			store.maxKeyBytes = opts.MaxKeyBytes
 		}
@@ -63,6 +64,7 @@ func NewServiceWithStore(store *Store, opts Options) *Service { //nolint:gocriti
 		if opts.FenceSource != nil {
 			store.fenceSource = opts.FenceSource
 		}
+		store.countMu.Unlock()
 	}
 	specFn := opts.Spec
 	if specFn == nil {

@@ -119,8 +119,9 @@ export interface RelativeLocation {
 /** 現在のロケーションからサーバーへ渡す相対リダイレクト先を組み立てます。 */
 export function relativeRedirectTarget(location: RelativeLocation): string {
   const pathname = location.pathname.startsWith("/") ? location.pathname : `/${location.pathname}`;
+  const safePathname = pathname.startsWith("//") || pathname.startsWith("/\\") ? "/" : pathname;
 
-  return `${pathname}${location.search}${location.hash}`;
+  return `${safePathname}${location.search}${location.hash}`;
 }
 
 /** ルート ID をハッシュ文字列に変換します。 */

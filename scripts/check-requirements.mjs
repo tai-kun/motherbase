@@ -13,7 +13,7 @@ const REQUIREMENT_STATUSES = ["implemented", "partial", "planned", "blocked"];
 const STACK_STATUSES = ["implemented", "partial", "planned", "not-adopted"];
 const REQUIREMENT_STATUS_SET = new Set(REQUIREMENT_STATUSES);
 const STACK_STATUS_SET = new Set(STACK_STATUSES);
-const PACKAGE_JSON_FILES = ["package.json", "apps/web/package.json"];
+const PACKAGE_JSON_FILES = ["package.json", "packages/api/package.json", "apps/web/package.json"];
 const DEPENDENCY_SECTIONS = [
   "dependencies",
   "devDependencies",
@@ -523,23 +523,47 @@ function checkConsistency(root = ROOT) {
 }
 
 /**
- * Compute release-gate blockers from a requirements ledger.
+ * Compute release-gate blockers from a requirements ledger and optional stack status ledger.
  * @param {unknown} ledger
+ * @param {unknown} [stackData]
  * @returns {Array<Record<string, unknown>>}
  */
-function getReleaseBlockers(ledger) {
+function getReleaseBlockers(ledger, stackData) {
   const requirements = Array.isArray(ledger)
     ? ledger
     : isPlainObject(ledger) && Array.isArray(ledger.requirements)
       ? ledger.requirements
       : [];
 
-  return requirements.filter(
+  const requirementBlockers = requirements.filter(
     (requirement) =>
       isPlainObject(requirement) &&
       requirement.release_blocking === true &&
       (requirement.status !== "implemented" || requirement.approval_required === true),
   );
+
+  const stackEntries = Array.isArray(stackData)
+    ? stackData
+    : isPlainObject(stackData) && Array.isArray(stackData.stack)
+      ? stackData.stack
+      : isPlainObject(stackData) && Array.isArray(stackData.entries)
+        ? stackData.entries
+        : [];
+
+  const stackBlockers = stackEntries
+    .filter(
+      (entry) =>
+        isPlainObject(entry) &&
+        (entry.approval_required === true ||
+          (entry.required === true && entry.status === "not-adopted")),
+    )
+    .map((entry) => ({
+      ...entry,
+      id: typeof entry.name === "string" ? `stack:${entry.name}` : "stack:unknown",
+      title: typeof entry.name === "string" ? entry.name : "技術スタック項目",
+    }));
+
+  return [...requirementBlockers, ...stackBlockers];
 }
 
 function writeLine(stream, line) {
@@ -622,7 +646,7 @@ function runCli(args, options = {}) {
   }
 
   if (parsed.release) {
-    const blockers = getReleaseBlockers(summary.ledger);
+    const blockers = getReleaseBlockers(summary.ledger, summary.stackData);
 
     if (blockers.length > 0) {
       writeLine(stderr, `リリースゲート: 不合格（ブロッカー ${blockers.length} 件）`);

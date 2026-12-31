@@ -59,7 +59,7 @@ COPY third_party/sqlite-vec/LICENSE-MIT third_party/sqlite-vec/LICENSE-APACHE th
 RUN chmod 0755 /usr/local/bin/motherbase /usr/local/bin/mb /usr/local/bin/workerd \
     && chmod -R a+rX,go-w /usr/share/licenses/motherbase
 ENV MOTHERBASE_DATA_DIR=/var/lib/motherbase
-EXPOSE 8080 8082
+EXPOSE 8080 8082 8443
 USER 1000:1000
 WORKDIR /var/lib/motherbase
 ENTRYPOINT ["/usr/local/bin/motherbase"]

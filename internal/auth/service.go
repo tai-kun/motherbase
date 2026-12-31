@@ -102,9 +102,10 @@ type Service struct {
 	oidcStates map[string]oidcFlowState
 	oidcSeq    uint64
 
-	oidcProviderMu    sync.Mutex
-	oidcProviders     map[string]*oidcProviderEntry
-	oidcProviderOrder []string
+	oidcProviderMu       sync.Mutex
+	oidcProviders        map[string]*oidcProviderEntry
+	oidcProviderOrder    []string
+	oidcProviderInflight map[string]*oidcProviderFlight
 
 	jwksMu    sync.Mutex
 	jwksCache map[string]*jwksCacheEntry

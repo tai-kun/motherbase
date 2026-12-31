@@ -1306,16 +1306,41 @@ func validExactIP(raw string) bool {
 	return ip != nil && !ip.IsUnspecified()
 }
 
+var (
+	_, ipv4LinkLocalNet, _ = net.ParseCIDR("169.254.0.0/16")
+	_, ipv6LinkLocalNet, _ = net.ParseCIDR("fe80::/10")
+)
+
+func cidrsOverlap(a, b *net.IPNet) bool {
+	return a.Contains(b.IP) || b.Contains(a.IP)
+}
+
 func validEgressEntry(entry string) bool {
 	if entry == "" || strings.ContainsAny(entry, " \t\r\n") {
 		return false
 	}
-	if net.ParseIP(entry) != nil {
+	if ip := net.ParseIP(entry); ip != nil {
+		if ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+			return false
+		}
 		return true
 	}
 	if strings.Contains(entry, "/") {
-		_, _, err := net.ParseCIDR(entry)
-		return err == nil
+		ip, network, err := net.ParseCIDR(entry)
+		if err != nil {
+			return false
+		}
+		ones, bits := network.Mask.Size()
+		if bits == 0 || ones == 0 {
+			return false
+		}
+		if ip.IsUnspecified() && ones == bits {
+			return false
+		}
+		if cidrsOverlap(network, ipv4LinkLocalNet) || cidrsOverlap(network, ipv6LinkLocalNet) {
+			return false
+		}
+		return true
 	}
 	host := strings.TrimPrefix(entry, "*.")
 	if host == "" || len(host) > 253 {

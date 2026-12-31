@@ -238,7 +238,8 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
               シークレットの設定・ローテーション
             </h2>
             <p class={shared["cardSubtitle"]}>
-              保存すると新しい世代が追加され、現行と直前の 2 世代分の旧値を保持します。
+              保存すると新しい世代が追加され、現行と直前の 2 世代（現行値と直前 1
+              世代分の旧値）を保持します。
             </p>
           </div>
         </div>
@@ -291,8 +292,8 @@ export function SecretsPage(props: SecretsPageProps): JSX.Element {
               </div>
             </div>
             <p class={shared["muted"]}>
-              同じ名前で保存すると、有効バージョンが vN → v(N+1) に進み、直前のバージョンは 2
-              世代分だけ保持されます。
+              同じ名前で保存すると、有効バージョンが vN → v(N+1) に進み、直前のバージョンは 1
+              世代分だけ保持されます（現行と合わせて計 2 世代）。
             </p>
           </form>
         </div>

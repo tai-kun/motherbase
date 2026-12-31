@@ -1010,7 +1010,7 @@ func truncatedDNSName(base string) string {
 	sum := sha256.Sum256([]byte(base))
 	suffix := hex.EncodeToString(sum[:6])
 	maxPrefix := 63 - 1 - len(suffix)
-	prefix := base[:maxPrefix]
+	prefix := strings.TrimRight(base[:maxPrefix], "-")
 	if prefix == "" {
 		prefix = "mb"
 	}

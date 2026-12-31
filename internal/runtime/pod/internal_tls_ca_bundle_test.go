@@ -161,6 +161,42 @@ func TestWriteCombinedCABundleCombinesSystemAndInternalCA(t *testing.T) {
 	}
 }
 
+func TestWriteCombinedCABundleCreatesUnique0600Files(t *testing.T) {
+	// Arrange
+	internalCAFile, fixture := writeTLSBundleFixture(t)
+	systemFile := filepath.Join(t.TempDir(), "system-ca.crt")
+	if err := os.WriteFile(systemFile, fixture.systemPEM, 0o600); err != nil {
+		t.Fatalf("write system bundle fixture: %v", err)
+	}
+	injectSystemBundlePath(t, systemFile)
+
+	// Act
+	firstPath, err := writeCombinedCABundle(internalCAFile)
+	if err != nil {
+		t.Fatalf("first writeCombinedCABundle() error = %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(firstPath) })
+	secondPath, err := writeCombinedCABundle(internalCAFile)
+	if err != nil {
+		t.Fatalf("second writeCombinedCABundle() error = %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(secondPath) })
+
+	// Assert
+	if firstPath == secondPath {
+		t.Fatalf("writeCombinedCABundle() reused path %q, want unique paths", firstPath)
+	}
+	for _, p := range []string{firstPath, secondPath} {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat %q: %v", p, err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("%q mode = %v, want 0600", p, info.Mode().Perm())
+		}
+	}
+}
+
 func TestCombinedCABundleVerifiesPublicAndInternalHTTPS(t *testing.T) {
 	// Arrange
 	internalCAFile, fixture := writeTLSBundleFixture(t)

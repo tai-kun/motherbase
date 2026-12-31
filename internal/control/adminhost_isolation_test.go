@@ -8,7 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+
+	motherbasev1 "github.com/tai-kun/motherbase/gen/go/motherbase/v1"
 	"github.com/tai-kun/motherbase/internal/configspec"
+	"github.com/tai-kun/motherbase/internal/principal"
 	"github.com/tai-kun/motherbase/internal/store"
 )
 
@@ -155,4 +159,32 @@ func TestGatewayRoutesManagementAndDataPlanesByAdminHost(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestOperatorCannotChangeGatewayAdminHost(t *testing.T) {
+	// Arrange
+	if !sensitiveConfigPath("gateway.admin_host") {
+		t.Fatal("sensitiveConfigPath(\"gateway.admin_host\") = false, want true")
+	}
+	env := adminhostSeedEnv(t, "")
+	env.setupAdmin()
+	if _, err := env.push(env.admin, adminhostConfig(adminhostConfiguredAdminHost), nil, 0, false); err != nil {
+		t.Fatalf("seed PushConfig(admin_host) error = %v", err)
+	}
+	operatorCtx := principal.WithContext(context.Background(), principal.Principal{
+		Kind:     principal.KindAPIToken,
+		Username: "ops",
+		Role:     principal.RoleOperator,
+	})
+
+	// Act
+	_, err := env.srv.PushConfig(operatorCtx, connect.NewRequest(&motherbasev1.PushConfigRequest{
+		Yaml: adminhostConfig("attacker-admin.localhost"),
+	}))
+
+	// Assert
+	requireConnectCode(t, err, connect.CodePermissionDenied)
+	if got := env.srv.currentState().spec.Gateway.AdminHost; got != adminhostConfiguredAdminHost {
+		t.Fatalf("gateway.admin_host changed to %q, want %q", got, adminhostConfiguredAdminHost)
+	}
 }
