@@ -406,6 +406,132 @@ void describe("release gate", () => {
     );
   });
 
+  void test("stack-status の approval_required: true または required && not-adopted をブロッカーにする", () => {
+    // Arrange
+    const ledger = { requirements: [baseRequirement()] };
+    const stackData = {
+      entries: [
+        baseStackEntry({
+          name: "ok-lib",
+          status: "implemented",
+          required: true,
+          approval_required: false,
+        }),
+        baseStackEntry({
+          name: "needs-approval-lib",
+          status: "implemented",
+          required: false,
+          approval_required: true,
+        }),
+        baseStackEntry({
+          name: "missing-required-lib",
+          status: "not-adopted",
+          required: true,
+          approval_required: false,
+        }),
+        baseStackEntry({
+          name: "optional-not-adopted-lib",
+          status: "not-adopted",
+          required: false,
+          approval_required: false,
+        }),
+      ],
+    };
+
+    // Act
+    const blockers = getReleaseBlockers(ledger, stackData);
+
+    // Assert
+    assert.deepStrictEqual(
+      blockers.map((blocker) => blocker.id),
+      ["stack:needs-approval-lib", "stack:missing-required-lib"],
+    );
+  });
+
+  void test("--release は stack-status のブロッカーがある場合も終了コード 1 を返す", () => {
+    withTempRoot(
+      (root) => {
+        writeMinimalProject(root, {
+          stack: [
+            baseStackEntry(),
+            baseStackEntry({
+              name: "required-missing-pkg",
+              notes: "必須スタック未導入",
+              status: "not-adopted",
+              required: true,
+              dependency: "@example/missing-required",
+              import_evidence: null,
+              approval_required: false,
+            }),
+          ],
+          requirements: [baseRequirement()],
+        });
+      },
+      (root) => {
+        // Arrange
+        const stdout = createOutput();
+        const stderr = createOutput();
+
+        // Act
+        const code = runCli(["--release"], {
+          root,
+          stderr,
+          stdout,
+        });
+
+        // Assert
+        assert.strictEqual(code, 1);
+        assert.match(stderr.content, /不合格/);
+        assert.match(stderr.content, /stack:required-missing-pkg/);
+        assert.match(stderr.content, /必須スタック未導入/);
+      },
+    );
+  });
+
+  void test("validateStackStatus は packages/api/package.json の依存を検証対象に含める", () => {
+    withTempRoot(
+      (root) => {
+        writeMinimalProject(root);
+        writeFile(
+          root,
+          "packages/api/package.json",
+          JSON.stringify(
+            {
+              name: "@motherbase/api",
+              private: true,
+              dependencies: {
+                "@example/api-only-dep": "1.0.0",
+              },
+            },
+            null,
+            2,
+          ),
+        );
+        writeFile(root, "packages/api/src/index.ts", 'import "@example/api-only-dep";\n');
+      },
+      (root) => {
+        // Act
+        const result = validateStackStatus(
+          {
+            stack: [
+              baseStackEntry({
+                name: "api-only-dep",
+                dependency: "@example/api-only-dep",
+                import_evidence: "packages/api/src/index.ts",
+              }),
+            ],
+            version: 1,
+          },
+          root,
+        );
+
+        // Assert
+        assert.strictEqual(result.entries.length, 1);
+        assert.strictEqual(result.counts.implemented, 1);
+      },
+    );
+  });
+
   void test("--release はブロッカーがある場合に終了コード 1 とブロッカーを出力する", () => {
     const root = mkdtempSync(join(tmpdir(), "check-requirements-test-"));
 

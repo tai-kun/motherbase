@@ -243,4 +243,28 @@ void describe("Stage 7 カバレッジ: Tabs（keyboard・activation・loop）",
     await expectSelection(view.container, "独自B");
     expect(view.container.textContent).toContain("パネルB");
   });
+
+  test("Tabs の value / class をリアクティブに更新すると DOM と選択タブに反映される", async () => {
+    // Arrange
+    const [value, setValue] = createSignal<string | null>("general");
+    const [extraClass, setExtraClass] = createSignal<string>("tabs-initial");
+    const view = mount(() => (
+      <Tabs tabs={items()} class={extraClass()} value={value()} ariaLabel="設定" />
+    ));
+    await expectSelection(view.container, "一般");
+    expect(view.container.querySelector(".tabs-initial")).not.toBeNull();
+    expect(view.container.textContent).toContain("一般の内容");
+
+    // Act: 外部シグナルから value と class を更新する
+    setValue("advanced");
+    setExtraClass("tabs-updated");
+
+    // Assert: 選択タブ・パネル・クラスが DOM に反映される
+    await expectSelection(view.container, "詳細");
+    await waitFor(() => {
+      expect(view.container.querySelector(".tabs-updated")).not.toBeNull();
+      expect(view.container.querySelector(".tabs-initial")).toBeNull();
+    });
+    expect(view.container.textContent).toContain("詳細の内容");
+  });
 });

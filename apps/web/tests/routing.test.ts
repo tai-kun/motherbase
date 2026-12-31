@@ -112,4 +112,43 @@ void describe("ハッシュルーティング", () => {
       }),
     ).toBe("/app?a=b#/config");
   });
+
+  test.for([
+    {
+      hash: "",
+      search: "",
+      expected: "/",
+      pathname: "//evil.example/path",
+    },
+    {
+      hash: "#/x",
+      search: "?a=1",
+      expected: "/?a=1#/x",
+      pathname: "//evil.example/path",
+    },
+    {
+      hash: "",
+      search: "",
+      expected: "/",
+      pathname: String.raw`/\evil.example`,
+    },
+    {
+      hash: "#/y",
+      search: "?b=2",
+      expected: "/?b=2#/y",
+      pathname: String.raw`/\evil.example/path`,
+    },
+  ])(
+    "relativeRedirectTarget($pathname) は外部誘導パターンを / にフォールバックする",
+    ({ hash, search, expected, pathname }) => {
+      // Act / Assert
+      expect(
+        relativeRedirectTarget({
+          hash,
+          search,
+          pathname,
+        }),
+      ).toBe(expected);
+    },
+  );
 });

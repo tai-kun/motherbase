@@ -194,6 +194,66 @@ void describe("SQL ヘルパー", () => {
       keyword: "",
       destructive: false,
     },
+    {
+      sql: "SELECT 1; DROP TABLE users;",
+      keyword: "DROP",
+      destructive: true,
+    },
+    {
+      sql: "SELECT 1; DELETE FROM items;",
+      keyword: "DELETE",
+      destructive: true,
+    },
+    {
+      sql: "SELECT 1; UPDATE items SET a = 1;",
+      keyword: "UPDATE",
+      destructive: true,
+    },
+    {
+      sql: "SELECT 1; INSERT INTO items VALUES (1) ON CONFLICT(id) DO UPDATE SET a = 1;",
+      keyword: "INSERT",
+      destructive: true,
+    },
+    {
+      sql: "SELECT 1; SELECT 2;",
+      keyword: "SELECT",
+      destructive: false,
+    },
+    {
+      sql: "SELECT 1; ; ;",
+      keyword: "SELECT",
+      destructive: false,
+    },
+    {
+      sql: "SELECT 1; (DELETE FROM items);",
+      keyword: "DELETE",
+      destructive: true,
+    },
+    {
+      sql: "SELECT 1; -- comment\nDROP TABLE users",
+      keyword: "DROP",
+      destructive: true,
+    },
+    {
+      sql: "SELECT '; DROP TABLE users;'",
+      keyword: "SELECT",
+      destructive: false,
+    },
+    {
+      sql: 'SELECT "; DROP TABLE users;"',
+      keyword: "SELECT",
+      destructive: false,
+    },
+    {
+      sql: "SELECT 1 -- ; DROP TABLE users",
+      keyword: "SELECT",
+      destructive: false,
+    },
+    {
+      sql: "SELECT 1 /* ; DROP TABLE users */",
+      keyword: "SELECT",
+      destructive: false,
+    },
   ])("$sql -> $keyword", ({ sql, keyword, destructive }) => {
     // Act / Assert
     expect(classifySql(sql)).toEqual({
