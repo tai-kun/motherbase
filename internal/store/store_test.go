@@ -786,6 +786,43 @@ func TestPasskeyCredentials(t *testing.T) {
 	}
 }
 
+func TestPasskeyCredentialOwnershipConflict(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	st := openTestStore(t)
+	alice, err := st.CreateUser(ctx, "alice", "", "", principal.RoleAdmin)
+	if err != nil {
+		t.Fatalf("CreateUser(alice) error = %v", err)
+	}
+	bob, err := st.CreateUser(ctx, "bob", "", "", principal.RoleViewer)
+	if err != nil {
+		t.Fatalf("CreateUser(bob) error = %v", err)
+	}
+	t0 := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	const origJSON = `{"id":"cred-shared","signCount":1}`
+	if err := st.SavePasskeyCredential(ctx, alice.ID, "cred-shared", origJSON, t0); err != nil {
+		t.Fatalf("SavePasskeyCredential(alice) error = %v", err)
+	}
+
+	// Act
+	err = st.SavePasskeyCredential(ctx, bob.ID, "cred-shared", `{"id":"cred-shared","signCount":99}`, t0.Add(time.Minute))
+
+	// Assert
+	if !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("SavePasskeyCredential(bob, existing cred) error = %v, want ErrConflict", err)
+	}
+	stored, err := st.PasskeyByCredentialID(ctx, "cred-shared")
+	if err != nil {
+		t.Fatalf("PasskeyByCredentialID(cred-shared) error = %v", err)
+	}
+	if stored.UserID != alice.ID {
+		t.Fatalf("stored owner = %q, want %q", stored.UserID, alice.ID)
+	}
+	if stored.JSON != origJSON {
+		t.Fatalf("stored JSON = %q, want %q", stored.JSON, origJSON)
+	}
+}
+
 func TestMigrationFromLegacySchema(t *testing.T) {
 	// Arrange
 	ctx := context.Background()

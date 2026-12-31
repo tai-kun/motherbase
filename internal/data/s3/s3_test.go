@@ -1196,3 +1196,54 @@ func TestRawJSONMetaStored(t *testing.T) {
 		t.Fatalf("meta entry name = %q", entries[0].Name())
 	}
 }
+
+func TestHandlePutObjectSucceedsOnReDeclaredPurgedBucket(t *testing.T) {
+	// Arrange
+	spec := s3Spec()
+	clock := newS3Clock()
+	svc, err := New(Options{
+		DataDir:   t.TempDir(),
+		Spec:      func() *configspec.Spec { return spec },
+		Authz:     s3Authorizer{},
+		BaseURL:   "http://127.0.0.1:9000",
+		AccessKey: "mbkey",
+		SecretKey: "mbsecret",
+		Region:    "ap-northeast-1",
+		Now:       clock.Now,
+	})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	ctx := s3Ctx(s3Admin())
+	if _, err := svc.PutObject(ctx, connect.NewRequest(&v1.PutObjectRequest{
+		Bucket: "assets", Key: "old.txt", Content: []byte("stale"),
+	})); err != nil {
+		t.Fatalf("seed PutObject() error = %v", err)
+	}
+	delete(spec.Buckets, "assets")
+	if err := svc.PurgeBucket(ctx, "assets"); err != nil {
+		t.Fatalf("PurgeBucket(assets) error = %v", err)
+	}
+	spec.Buckets["assets"] = configspec.BucketSpec{}
+
+	payload := "redeclared-via-http"
+	req := httptest.NewRequest(http.MethodPut, "/s3/assets/new.txt", strings.NewReader(payload))
+	req.Host = "127.0.0.1:9000"
+	testSignRequest(req, clock.Now().Add(time.Second), testSHA256Hex([]byte(payload)))
+	rec := httptest.NewRecorder()
+
+	// Act
+	svc.HTTPHandler().ServeHTTP(rec, req)
+
+	// Assert
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HTTP PUT status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	got, err := svc.GetObject(ctx, connect.NewRequest(&v1.GetObjectRequest{Bucket: "assets", Key: "new.txt"}))
+	if err != nil {
+		t.Fatalf("GetObject(assets/new.txt) error = %v", err)
+	}
+	if string(got.Msg.GetContent()) != payload {
+		t.Fatalf("GetObject(assets/new.txt) = %q, want %q", got.Msg.GetContent(), payload)
+	}
+}

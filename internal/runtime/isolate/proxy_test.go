@@ -1,6 +1,7 @@
 package isolate
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -365,5 +366,60 @@ func TestBindingSessionExpiredTokenForwardedForGateway401(t *testing.T) {
 	defer calls.Unlock()
 	if controlCalls != 1 {
 		t.Fatalf("control calls = %d, want 1", controlCalls)
+	}
+}
+
+func TestTokenForRequestRejectsEmptyWorkloadOrArtifactDigest(t *testing.T) {
+	cases := []struct {
+		name     string
+		workload string
+		digest   string
+		token    string
+		wantErr  bool
+	}{
+		{name: "empty workload", workload: "", digest: "sha256:abc", token: "tok-1", wantErr: true},
+		{name: "empty digest", workload: "app", digest: "", token: "tok-1", wantErr: true},
+		{name: "mismatched workload", workload: "other", digest: "sha256:abc", token: "tok-1", wantErr: true},
+		{name: "mismatched digest", workload: "app", digest: "sha256:other", token: "tok-1", wantErr: true},
+		{name: "matching workload and digest", workload: "app", digest: "sha256:abc", token: "tok-ok", wantErr: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeConfig(w, protocol.IsolateRuntimeConfig{
+					Workload:            tc.workload,
+					ArtifactDigest:      tc.digest,
+					CapabilityToken:     tc.token,
+					CapabilityExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+				})
+			}))
+			t.Cleanup(control.Close)
+
+			server := newIsolateServer(t, control.URL, "secret", nil)
+			session := newBindingSession(server, &protocol.IsolateRuntimeConfig{
+				Workload:       "app",
+				ArtifactDigest: "sha256:abc",
+				BindingNames:   []string{"DB"},
+			})
+
+			// Act
+			got, err := session.tokenForRequest(context.Background())
+
+			// Assert
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("tokenForRequest() = %q, nil; want error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("tokenForRequest() error = %v, want nil", err)
+			}
+			if got != tc.token {
+				t.Fatalf("tokenForRequest() = %q, want %q", got, tc.token)
+			}
+		})
 	}
 }

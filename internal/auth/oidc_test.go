@@ -701,6 +701,26 @@ func TestOIDCTakeoverPreventionAndRoleMappings(t *testing.T) {
 		}
 	})
 
+	t.Run("empty email is rejected when email verification is required", func(t *testing.T) {
+		// Arrange
+		env := newEnv(t)
+		spec := oidcSpec(fake.server.URL)
+		spec.Auth.Builtin.OIDC.AllowedEmails = nil
+		spec.Auth.Builtin.OIDC.RequireEmailVerified = true
+		spec.Auth.Builtin.OIDC.RoleMappings = []configspec.RoleMapping{{Subject: "sub-empty-email", Role: "viewer"}}
+		env.setSpec(spec)
+
+		// Act
+		rec := login(t, env, map[string]any{
+			"sub": "sub-empty-email", "email": "", "email_verified": true, "preferred_username": "noemail",
+		})
+
+		// Assert
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("empty email with RequireEmailVerified status = %d, want 401; body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
 	// Act: legacy allowed_emails grants viewer, not admin, without explicit role mapping
 	legacyEnv := newAuthEnv(t, func(opts *auth.Options, _ *configspec.Spec) {
 		opts.SecretResolver = mapSecretResolver{"OIDC_SECRET": "s3cret"}

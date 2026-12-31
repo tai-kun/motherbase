@@ -1249,3 +1249,49 @@ func TestServiceURLAndNaming(t *testing.T) {
 		t.Fatalf("ServiceURL(long) = %q", got)
 	}
 }
+
+func TestTruncatedDNSNameAvoidsDoubleHyphenAtBoundary(t *testing.T) {
+	// Arrange: maxPrefix = 63 - 1 - 12 = 50.
+	cases := []struct {
+		name       string
+		base       string
+		wantPrefix string
+	}{
+		{
+			name:       "single trailing hyphen at boundary",
+			base:       strings.Repeat("a", 49) + "-" + strings.Repeat("b", 20),
+			wantPrefix: strings.Repeat("a", 49) + "-",
+		},
+		{
+			name:       "multiple hyphens at boundary",
+			base:       strings.Repeat("a", 47) + "---" + strings.Repeat("b", 20),
+			wantPrefix: strings.Repeat("a", 47) + "-",
+		},
+		{
+			name:       "all hyphens falls back to mb prefix",
+			base:       strings.Repeat("-", 70),
+			wantPrefix: "mb-",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act
+			got := truncatedDNSName(tc.base)
+
+			// Assert
+			if len(got) > 63 {
+				t.Fatalf("truncatedDNSName() len = %d, want <= 63 (%q)", len(got), got)
+			}
+			if strings.Contains(got, "--") {
+				t.Fatalf("truncatedDNSName() = %q, contains consecutive hyphens", got)
+			}
+			if !strings.HasPrefix(got, tc.wantPrefix) {
+				t.Fatalf("truncatedDNSName() = %q, want prefix %q", got, tc.wantPrefix)
+			}
+			if !isDNSLabel(got) {
+				t.Fatalf("truncatedDNSName() = %q is not a valid DNS label", got)
+			}
+		})
+	}
+}

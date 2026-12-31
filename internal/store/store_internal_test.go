@@ -1,12 +1,14 @@
 package store
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ncruces/go-sqlite3/driver"
 )
@@ -196,5 +198,40 @@ func TestFileDSNReadOnlyExistingDatabase(t *testing.T) {
 	}
 	if _, err := db.Exec(`INSERT INTO items (id) VALUES (2)`); err == nil {
 		t.Error("INSERT on read-only database succeeded, want error")
+	}
+}
+
+func TestListSecretMetadataWithVersionGap(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("Open(:memory:) error = %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	t0 := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := st.AddSecretVersion(ctx, "GAP_SECRET", []byte("n1"), []byte("c1"), t0); err != nil {
+		t.Fatalf("AddSecretVersion(1) error = %v", err)
+	}
+	if _, err := st.db.ExecContext(ctx, `
+		INSERT INTO secret_versions (name, version, nonce, ciphertext, updated_at)
+		VALUES (?, ?, ?, ?, ?)`,
+		"GAP_SECRET", 3, []byte("n3"), []byte("c3"), unixNanos(t0.Add(time.Hour)),
+	); err != nil {
+		t.Fatalf("insert gap version 3: %v", err)
+	}
+
+	// Act
+	metas, err := st.ListSecretMetadata(ctx)
+
+	// Assert
+	if err != nil {
+		t.Fatalf("ListSecretMetadata() error = %v", err)
+	}
+	if len(metas) != 1 {
+		t.Fatalf("metas len = %d, want 1", len(metas))
+	}
+	if metas[0].ActiveVersion != 3 || metas[0].Generation != 3 || metas[0].PreviousVersion != 1 {
+		t.Fatalf("meta = %+v, want ActiveVersion=3 Generation=3 PreviousVersion=1", metas[0])
 	}
 }

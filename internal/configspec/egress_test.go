@@ -228,3 +228,47 @@ workloads:
 		t.Fatalf("JSON egress = %+v", jsonEgress)
 	}
 }
+
+func TestValidEgressEntryRejectsDangerousIPsAndCIDRs(t *testing.T) {
+	// Arrange
+	rejected := []string{
+		"0.0.0.0/0",
+		"::/0",
+		"0.0.0.0",
+		"::",
+		"169.254.169.254",
+		"169.254.0.0/16",
+		"fe80::1",
+		"fe80::/10",
+		"169.254.0.0/15",
+	}
+	for _, entry := range rejected {
+		t.Run("reject/"+entry, func(t *testing.T) {
+			// Act
+			got := validEgressEntry(entry)
+
+			// Assert
+			if got {
+				t.Fatalf("validEgressEntry(%q) = true, want false", entry)
+			}
+		})
+	}
+
+	allowed := []string{
+		"::1",
+		"10.0.0.0/8",
+		"api.example.com",
+		"*.example.com",
+	}
+	for _, entry := range allowed {
+		t.Run("allow/"+entry, func(t *testing.T) {
+			// Act
+			got := validEgressEntry(entry)
+
+			// Assert
+			if !got {
+				t.Fatalf("validEgressEntry(%q) = false, want true", entry)
+			}
+		})
+	}
+}
