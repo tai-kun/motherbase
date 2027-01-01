@@ -89,7 +89,6 @@ function safeRemoveStorageItem(key: string): void {
 function discardPersistedTheme(reason: string): void {
   safeRemoveStorageItem(THEME_STORAGE_KEY);
   // 破損したテーマ設定を黙認せず、復旧したことを開発者へ可視化するための警告ログです。
-  // oxlint-disable-next-line eslint/no-console
   console.warn(
     `[theme] localStorage の "${THEME_STORAGE_KEY}" が不正なため削除しました（${reason}）。テーマ設定を "system" にリセットします`,
   );

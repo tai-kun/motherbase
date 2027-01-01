@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { create } from "@bufbuild/protobuf";
-import { Role } from "@motherbase/api";
 import {
+  Role,
   APITokenSchema,
   SecretMetadataSchema,
   ListBucketsResponseSchema,
