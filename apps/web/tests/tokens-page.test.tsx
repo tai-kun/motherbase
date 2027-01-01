@@ -1,12 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
+  Role,
   APITokenSchema,
   ListAPITokensResponseSchema,
   CreateAPITokenResponseSchema,
   RevokeAPITokenResponseSchema,
 } from "@motherbase/api";
-import { Role } from "@motherbase/api";
 import { vi, test, expect, describe, afterEach } from "vite-plus/test";
 
 import { TokensPage } from "../src/screens/tokens-page.js";

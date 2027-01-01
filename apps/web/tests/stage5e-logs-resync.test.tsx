@@ -11,9 +11,8 @@ import { vi, test, expect, describe, afterEach } from "vite-plus/test";
 import { LogsPage } from "../src/screens/logs-page.js";
 import { waitFor } from "./_dom.js";
 import { fakeWorkload, createFakeClients } from "./_fake-clients.js";
-import { mount } from "./_render.js";
+import { mount, cleanupViews } from "./_render.js";
 import type { MountedView } from "./_render.js";
-import { cleanupViews } from "./_render.js";
 
 function logEntry(id: bigint, message: string): LogEntry {
   return create(LogEntrySchema, {
