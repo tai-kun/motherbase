@@ -1,6 +1,6 @@
 module github.com/tai-kun/motherbase
 
-go 1.27.0
+go 1.27.5
 
 require (
 	connectrpc.com/connect v1.21.1
@@ -11,6 +11,8 @@ require (
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/invopop/jsonschema v0.14.0
 	github.com/ncruces/go-sqlite3 v0.39.1
+	github.com/tai-kun/callonce v0.0.0-20270101140422-d4a24ab194fc
+	github.com/tai-kun/ctxlock v0.0.0-20270101140416-e646478f1f98
 	github.com/tetratelabs/wazero v1.12.0
 	go.uber.org/zap v1.28.0
 	golang.org/x/crypto v0.62.0

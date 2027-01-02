@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tai-kun/callonce"
+
 	"github.com/tai-kun/motherbase/internal/runtime/protocol"
 )
 
@@ -22,21 +24,22 @@ type bindingSession struct {
 	gatewayURL string
 	bindings   map[string]struct{}
 
-	mu         sync.Mutex
-	token      string
-	expiresAt  time.Time
-	hasExpiry  bool
-	refreshing chan struct{}
+	mu           sync.Mutex
+	token        string
+	expiresAt    time.Time
+	hasExpiry    bool
+	refreshGroup *callonce.Group[struct{}, struct{}]
 }
 
 func newBindingSession(server *Server, cfg *protocol.IsolateRuntimeConfig) *bindingSession {
 	b := &bindingSession{
-		server:     server,
-		workload:   cfg.Workload,
-		digest:     cfg.ArtifactDigest,
-		gatewayURL: strings.TrimRight(cfg.GatewayURL, "/"),
-		bindings:   make(map[string]struct{}, len(cfg.BindingNames)),
-		token:      cfg.CapabilityToken,
+		server:       server,
+		workload:     cfg.Workload,
+		digest:       cfg.ArtifactDigest,
+		gatewayURL:   strings.TrimRight(cfg.GatewayURL, "/"),
+		bindings:     make(map[string]struct{}, len(cfg.BindingNames)),
+		token:        cfg.CapabilityToken,
+		refreshGroup: callonce.New(callonce.WithCache[struct{}, struct{}](noopCache[struct{}, struct{}]{})),
 	}
 	for _, name := range cfg.BindingNames {
 		b.bindings[name] = struct{}{}
@@ -64,45 +67,31 @@ func (b *bindingSession) tokenForRequest(ctx context.Context) (string, error) {
 	if !needsRefresh {
 		token := b.token
 		b.mu.Unlock()
-		if token == "" {
-			return "", errors.New("capability token unavailable")
-		}
 		return token, nil
 	}
-	if b.refreshing != nil {
-		wait := b.refreshing
-		b.mu.Unlock()
-		select {
-		case <-wait:
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-		b.mu.Lock()
-		token := b.token
-		b.mu.Unlock()
-		if token == "" {
-			return "", errors.New("capability token unavailable")
-		}
-		return token, nil
-	}
-	refreshDone := make(chan struct{})
-	b.refreshing = refreshDone
 	b.mu.Unlock()
 
-	cfg, _, err := b.server.fetchIsolateConfig(ctx, b.workload, b.digest)
+	_, err := b.refreshGroup.Do(ctx, struct{}{}, func(fnCtx context.Context) (struct{}, error) {
+		cfg, _, fetchErr := b.server.fetchIsolateConfig(fnCtx, b.workload, b.digest)
+		if fetchErr != nil {
+			b.server.logger.Debug("isolate capability token refresh failed", "workload", b.workload, "error", fetchErr)
+			return struct{}{}, nil
+		}
+		b.mu.Lock()
+		if cfg != nil &&
+			cfg.Workload == b.workload &&
+			cfg.ArtifactDigest == b.digest && cfg.CapabilityToken != "" {
+			b.token = cfg.CapabilityToken
+			b.expiresAt, b.hasExpiry = parseExpiresAt(cfg.CapabilityExpiresAt)
+		}
+		b.mu.Unlock()
+		return struct{}{}, nil
+	})
 	if err != nil {
-		b.server.logger.Debug("isolate capability token refresh failed", "workload", b.workload, "error", err)
+		return "", err
 	}
 
 	b.mu.Lock()
-	if err == nil && cfg != nil &&
-		cfg.Workload == b.workload &&
-		cfg.ArtifactDigest == b.digest && cfg.CapabilityToken != "" {
-		b.token = cfg.CapabilityToken
-		b.expiresAt, b.hasExpiry = parseExpiresAt(cfg.CapabilityExpiresAt)
-	}
-	b.refreshing = nil
-	close(refreshDone)
 	token := b.token
 	b.mu.Unlock()
 	if token == "" {

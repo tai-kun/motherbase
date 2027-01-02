@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/tai-kun/callonce"
 
 	motherbasev1 "github.com/tai-kun/motherbase/gen/go/motherbase/v1"
 	"github.com/tai-kun/motherbase/gen/go/motherbase/v1/motherbasev1connect"
@@ -102,10 +104,7 @@ type Service struct {
 	oidcStates map[string]oidcFlowState
 	oidcSeq    uint64
 
-	oidcProviderMu       sync.Mutex
-	oidcProviders        map[string]*oidcProviderEntry
-	oidcProviderOrder    []string
-	oidcProviderInflight map[string]*oidcProviderFlight
+	oidcProviderGroup *callonce.Group[string, *oidc.Provider]
 
 	jwksMu    sync.Mutex
 	jwksCache map[string]*jwksCacheEntry
@@ -148,14 +147,14 @@ func NewService(opts Options) (*Service, error) {
 		}
 	}
 	return &Service{
-		opts:            opts,
-		flowKey:         flowKey,
-		loginSem:        make(chan struct{}, loginMaxConcurrent),
-		loginFailures:   make(map[string]loginFailure),
-		passkeySessions: make(map[string]passkeySession),
-		oidcStates:      make(map[string]oidcFlowState),
-		oidcProviders:   make(map[string]*oidcProviderEntry),
-		jwksCache:       make(map[string]*jwksCacheEntry),
+		opts:              opts,
+		flowKey:           flowKey,
+		loginSem:          make(chan struct{}, loginMaxConcurrent),
+		loginFailures:     make(map[string]loginFailure),
+		passkeySessions:   make(map[string]passkeySession),
+		oidcStates:        make(map[string]oidcFlowState),
+		oidcProviderGroup: callonce.New(callonce.WithCache[string, *oidc.Provider](newOIDCProviderCache(oidcProviderCacheMax))),
+		jwksCache:         make(map[string]*jwksCacheEntry),
 	}, nil
 }
 

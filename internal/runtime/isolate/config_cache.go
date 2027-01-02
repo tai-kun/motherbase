@@ -2,66 +2,106 @@ package isolate
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/tai-kun/motherbase/internal/runtime/protocol"
 )
 
-type configCacheEntry struct {
-	cfg         *protocol.IsolateRuntimeConfig
-	fingerprint string
-	expiresAt   time.Time
+type noopCache[K comparable, V any] struct{}
+
+func (noopCache[K, V]) Get(K) (V, bool) {
+	var zero V
+	return zero, false
 }
 
-type configFlight struct {
-	done        chan struct{}
+func (noopCache[K, V]) Set(K, V) {}
+
+func (noopCache[K, V]) Delete(K) {}
+
+type configCacheValue struct {
 	cfg         *protocol.IsolateRuntimeConfig
 	fingerprint string
-	status      int
-	err         error
+}
+
+type configCacheEntry struct {
+	value     configCacheValue
+	expiresAt time.Time
+}
+
+type configTTLCache struct {
+	ttl     time.Duration
+	entries map[string]configCacheEntry
+}
+
+func newConfigTTLCache(ttl time.Duration) *configTTLCache {
+	return &configTTLCache{
+		ttl:     ttl,
+		entries: make(map[string]configCacheEntry),
+	}
+}
+
+func (c *configTTLCache) Get(key string) (configCacheValue, bool) {
+	entry, ok := c.entries[key]
+	if !ok {
+		return configCacheValue{}, false
+	}
+	if !time.Now().Before(entry.expiresAt) {
+		delete(c.entries, key)
+		return configCacheValue{}, false
+	}
+	return entry.value, true
+}
+
+func (c *configTTLCache) Set(key string, value configCacheValue) {
+	c.entries[key] = configCacheEntry{
+		value:     value,
+		expiresAt: time.Now().Add(c.ttl),
+	}
+}
+
+func (c *configTTLCache) Delete(key string) {
+	delete(c.entries, key)
+}
+
+type configFetchError struct {
+	status int
+	err    error
+}
+
+func (e *configFetchError) Error() string {
+	if e.err == nil {
+		return ""
+	}
+	return e.err.Error()
+}
+
+func (e *configFetchError) Unwrap() error {
+	return e.err
 }
 
 func (s *Server) fetchIsolateConfigCached(ctx context.Context, workload, digest string) (cfg *protocol.IsolateRuntimeConfig, fingerprint string, status int, err error) {
 	key := workload + "\x00" + digest
-	s.configMu.Lock()
-	if entry := s.configCache[key]; entry != nil && time.Now().Before(entry.expiresAt) {
-		s.configMu.Unlock()
-		return entry.cfg, entry.fingerprint, http.StatusOK, nil
-	}
-	if flight := s.configFlights[key]; flight != nil {
-		s.configMu.Unlock()
-		select {
-		case <-flight.done:
-			return flight.cfg, flight.fingerprint, flight.status, flight.err
-		case <-ctx.Done():
-			return nil, "", http.StatusBadGateway, ctx.Err()
+	val, err := s.configGroup.Do(ctx, key, func(fnCtx context.Context) (configCacheValue, error) {
+		fetched, fetchStatus, fetchErr := s.fetchIsolateConfig(fnCtx, workload, digest)
+		if fetchErr != nil {
+			return configCacheValue{}, &configFetchError{status: fetchStatus, err: fetchErr}
 		}
-	}
-	flight := &configFlight{done: make(chan struct{})}
-	s.configFlights[key] = flight
-	s.configMu.Unlock()
-
-	cfg, status, err = s.fetchIsolateConfig(ctx, workload, digest)
-	fingerprint = ""
-	if err == nil && cfg != nil {
-		fingerprint = configFingerprint(cfg)
-	}
-	flight.cfg = cfg
-	flight.fingerprint = fingerprint
-	flight.status = status
-	flight.err = err
-
-	s.configMu.Lock()
-	if err == nil && cfg != nil {
-		s.configCache[key] = &configCacheEntry{
-			cfg:         cfg,
-			fingerprint: fingerprint,
-			expiresAt:   time.Now().Add(s.opts.ConfigCacheTTL),
+		if fetched == nil {
+			return configCacheValue{}, &configFetchError{status: fetchStatus, err: errors.New("isolate config is nil")}
 		}
+		return configCacheValue{
+			cfg:         fetched,
+			fingerprint: configFingerprint(fetched),
+		}, nil
+	})
+	if err != nil {
+		var fetchErr *configFetchError
+		if errors.As(err, &fetchErr) {
+			return nil, "", fetchErr.status, fetchErr.err
+		}
+		return nil, "", http.StatusBadGateway, err
 	}
-	delete(s.configFlights, key)
-	close(flight.done)
-	s.configMu.Unlock()
-	return cfg, fingerprint, status, err
+	return val.cfg, val.fingerprint, http.StatusOK, nil
 }

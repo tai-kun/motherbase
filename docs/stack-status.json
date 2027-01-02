@@ -5,10 +5,10 @@
       "name": "Go",
       "required": true,
       "status": "implemented",
-      "dependency": "go 1.27.0",
+      "dependency": "go 1.27.5",
       "import_evidence": "cmd/motherbase/main.go",
       "approval_required": false,
-      "notes": "Go 1.27.0 module github.com/tai-kun/motherbase; built with CGO_ENABLED=0."
+      "notes": "Go 1.27.5 module github.com/tai-kun/motherbase; built with CGO_ENABLED=0."
     },
     {
       "name": "workerd",
@@ -157,7 +157,7 @@
       "name": "Sharded Map + TTL Heap KVS (built-in)",
       "required": true,
       "status": "implemented",
-      "dependency": "go 1.27.0",
+      "dependency": "go 1.27.5",
       "import_evidence": "internal/data/kv/kv.go",
       "approval_required": false,
       "notes": "Implemented with the Go standard library under internal/data/kv, including TTL, namespaces, leases, and fencing tokens; no external process or dependency."

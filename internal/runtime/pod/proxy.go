@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tai-kun/callonce"
+
 	"github.com/tai-kun/motherbase/internal/runtime/protocol"
 )
 
@@ -22,19 +24,20 @@ type bindingSession struct {
 	gatewayURL string
 	bindings   map[string]struct{}
 
-	mu         sync.Mutex
-	token      string
-	expiresAt  time.Time
-	hasExpiry  bool
-	refreshing chan struct{}
+	mu           sync.Mutex
+	token        string
+	expiresAt    time.Time
+	hasExpiry    bool
+	refreshGroup *callonce.Group[struct{}, struct{}]
 }
 
 func newPodBindingSession(r *runner, boot *protocol.PodBootstrap) *bindingSession {
 	b := &bindingSession{
-		runner:     r,
-		gatewayURL: strings.TrimRight(boot.GatewayURL, "/"),
-		bindings:   make(map[string]struct{}, len(boot.BindingNames)),
-		token:      boot.CapabilityToken,
+		runner:       r,
+		gatewayURL:   strings.TrimRight(boot.GatewayURL, "/"),
+		bindings:     make(map[string]struct{}, len(boot.BindingNames)),
+		token:        boot.CapabilityToken,
+		refreshGroup: callonce.New(callonce.WithCache[struct{}, struct{}](podNoopCache{})),
 	}
 	for _, name := range boot.BindingNames {
 		b.bindings[name] = struct{}{}
@@ -56,54 +59,50 @@ func (b *bindingSession) lookupBinding(segment string) (string, bool) {
 	return "", false
 }
 
+type podNoopCache struct{}
+
+func (podNoopCache) Get(struct{}) (struct{}, bool) { return struct{}{}, false }
+
+func (podNoopCache) Set(struct{}, struct{}) {}
+
+func (podNoopCache) Delete(struct{}) {}
+
 func (b *bindingSession) tokenForRequest(ctx context.Context) (string, error) {
 	b.mu.Lock()
 	needsRefresh := b.token == "" || (b.hasExpiry && time.Until(b.expiresAt) <= podTokenRefreshWindow)
 	if !needsRefresh {
 		token := b.token
 		b.mu.Unlock()
-		if token == "" {
-			return "", errors.New("capability token unavailable")
-		}
 		return token, nil
 	}
-	if b.refreshing != nil {
-		wait := b.refreshing
-		b.mu.Unlock()
-		select {
-		case <-wait:
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		if b.token == "" || (b.hasExpiry && !time.Now().Before(b.expiresAt)) {
-			return "", errors.New("capability token unavailable")
-		}
-		return b.token, nil
-	}
-	refreshDone := make(chan struct{})
-	b.refreshing = refreshDone
 	b.mu.Unlock()
 
-	resp, err := b.runner.refreshCapabilityToken(ctx)
-	if err != nil {
-		b.runner.logger.Debug("pod capability token refresh failed", "workload", b.runner.opts.Workload, "error", err)
+	_, refreshErr := b.refreshGroup.Do(ctx, struct{}{}, func(fnCtx context.Context) (struct{}, error) {
+		resp, err := b.runner.refreshCapabilityToken(fnCtx)
+		if err != nil {
+			b.runner.logger.Debug("pod capability token refresh failed", "workload", b.runner.opts.Workload, "error", err)
+			return struct{}{}, err
+		}
+		b.mu.Lock()
+		if resp != nil {
+			b.token = resp.CapabilityToken
+			b.expiresAt, b.hasExpiry = parseExpiresAt(resp.CapabilityExpiresAt)
+		}
+		b.mu.Unlock()
+		return struct{}{}, nil
+	})
+	if refreshErr != nil && ctx.Err() != nil {
+		return "", ctx.Err()
 	}
+
 	b.mu.Lock()
-	if err == nil && resp != nil {
-		b.token = resp.CapabilityToken
-		b.expiresAt, b.hasExpiry = parseExpiresAt(resp.CapabilityExpiresAt)
-	}
-	b.refreshing = nil
-	close(refreshDone)
 	token := b.token
 	expired := token == "" || (b.hasExpiry && !time.Now().Before(b.expiresAt))
 	b.mu.Unlock()
-	if err != nil && expired {
-		return "", fmt.Errorf("capability token unavailable: %w", err)
+	if refreshErr != nil && expired {
+		return "", fmt.Errorf("capability token unavailable: %w", refreshErr)
 	}
-	if token == "" {
+	if expired {
 		return "", errors.New("capability token unavailable")
 	}
 	return token, nil

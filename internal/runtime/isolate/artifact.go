@@ -25,13 +25,6 @@ var (
 	errArtifactTooLarge       = errors.New("artifact exceeds maximum size")
 )
 
-type artifactFlight struct {
-	done   chan struct{}
-	path   string
-	status int
-	err    error
-}
-
 type artifactCacheFile struct {
 	path    string
 	size    int64
@@ -65,36 +58,12 @@ func (s *Server) resolveArtifactForConfig(ctx context.Context, cfg *protocol.Iso
 	}
 
 	key := cfg.Workload + "\x00" + cfg.ArtifactDigest + "\x00" + cfg.ArtifactFetchPath
-	s.artifactMu.Lock()
-	if flight := s.artifactFlights[key]; flight != nil {
-		s.artifactMu.Unlock()
-		select {
-		case <-flight.done:
-			return flight.path, flight.err
-		case <-ctx.Done():
-			return "", ctx.Err()
+	return s.artifactGroup.Do(ctx, key, func(fnCtx context.Context) (string, error) {
+		if path, ok := s.cachedArtifactPath(cachePath, cfg.ArtifactSizeBytes); ok {
+			return path, nil
 		}
-	}
-	flight := &artifactFlight{done: make(chan struct{})}
-	s.artifactFlights[key] = flight
-	s.artifactMu.Unlock()
-
-	path, err := s.fetchArtifact(ctx, cfg, cacheDir, cachePath)
-	s.artifactMu.Lock()
-	flight.path = path
-	flight.err = err
-	switch {
-	case errors.Is(err, errArtifactNotFound):
-		flight.status = http.StatusNotFound
-	case err != nil:
-		flight.status = http.StatusBadGateway
-	default:
-		flight.status = http.StatusOK
-	}
-	delete(s.artifactFlights, key)
-	close(flight.done)
-	s.artifactMu.Unlock()
-	return path, err
+		return s.fetchArtifact(fnCtx, cfg, cacheDir, cachePath)
+	})
 }
 
 func (s *Server) cachedArtifactPath(cachePath string, expectedSize int64) (string, bool) {

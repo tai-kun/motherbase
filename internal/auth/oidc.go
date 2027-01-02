@@ -47,14 +47,66 @@ type oidcFlowState struct {
 	storedSeq       uint64
 }
 
-type oidcProviderEntry struct {
-	provider *oidc.Provider
+type oidcProviderCache struct {
+	max     int
+	entries map[string]*oidc.Provider
+	order   []string
 }
 
-type oidcProviderFlight struct {
-	done     chan struct{}
-	provider *oidc.Provider
-	err      error
+func newOIDCProviderCache(maxEntries int) *oidcProviderCache {
+	return &oidcProviderCache{
+		max:     maxEntries,
+		entries: make(map[string]*oidc.Provider, maxEntries),
+	}
+}
+
+func (c *oidcProviderCache) Get(issuer string) (*oidc.Provider, bool) {
+	provider, ok := c.entries[issuer]
+	if !ok {
+		return nil, false
+	}
+	c.touch(issuer)
+	return provider, true
+}
+
+func (c *oidcProviderCache) Set(issuer string, provider *oidc.Provider) {
+	if _, ok := c.entries[issuer]; ok {
+		c.entries[issuer] = provider
+		c.touch(issuer)
+		return
+	}
+	for len(c.order) >= c.max {
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		delete(c.entries, oldest)
+	}
+	c.entries[issuer] = provider
+	c.order = append(c.order, issuer)
+}
+
+func (c *oidcProviderCache) Delete(issuer string) {
+	if _, ok := c.entries[issuer]; !ok {
+		return
+	}
+	delete(c.entries, issuer)
+	for i, candidate := range c.order {
+		if candidate == issuer {
+			c.order = append(c.order[:i], c.order[i+1:]...)
+			return
+		}
+	}
+}
+
+func (c *oidcProviderCache) touch(issuer string) {
+	for i, candidate := range c.order {
+		if candidate != issuer {
+			continue
+		}
+		c.order = append(c.order[:i], c.order[i+1:]...)
+		c.order = append(c.order, issuer)
+		return
+	}
+	c.order = append(c.order, issuer)
 }
 
 type flexibleBool bool
@@ -175,67 +227,11 @@ func (s *Service) consumeOIDCState(state string) (oidcFlowState, bool) {
 }
 
 func (s *Service) oidcProvider(ctx context.Context, issuer string) (*oidc.Provider, error) {
-	s.oidcProviderMu.Lock()
-	if entry, ok := s.oidcProviders[issuer]; ok {
-		s.touchOIDCProviderLocked(issuer)
-		s.oidcProviderMu.Unlock()
-		return entry.provider, nil
-	}
-	if s.oidcProviderInflight == nil {
-		s.oidcProviderInflight = make(map[string]*oidcProviderFlight)
-	}
-	if flight, ok := s.oidcProviderInflight[issuer]; ok {
-		s.oidcProviderMu.Unlock()
-		select {
-		case <-flight.done:
-			return flight.provider, flight.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	flight := &oidcProviderFlight{done: make(chan struct{})}
-	s.oidcProviderInflight[issuer] = flight
-	s.oidcProviderMu.Unlock()
-
-	discoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), oidcDiscoveryTimeout)
-	provider, err := oidc.NewProvider(discoveryCtx, issuer)
-	cancel()
-
-	flight.provider = provider
-	flight.err = err
-
-	s.oidcProviderMu.Lock()
-	delete(s.oidcProviderInflight, issuer)
-	if err == nil {
-		if entry, ok := s.oidcProviders[issuer]; ok {
-			s.touchOIDCProviderLocked(issuer)
-			flight.provider = entry.provider
-		} else {
-			for len(s.oidcProviderOrder) >= oidcProviderCacheMax {
-				oldest := s.oidcProviderOrder[0]
-				s.oidcProviderOrder = s.oidcProviderOrder[1:]
-				delete(s.oidcProviders, oldest)
-			}
-			s.oidcProviders[issuer] = &oidcProviderEntry{provider: provider}
-			s.oidcProviderOrder = append(s.oidcProviderOrder, issuer)
-		}
-	}
-	close(flight.done)
-	s.oidcProviderMu.Unlock()
-
-	return flight.provider, flight.err
-}
-
-func (s *Service) touchOIDCProviderLocked(issuer string) {
-	for i, candidate := range s.oidcProviderOrder {
-		if candidate != issuer {
-			continue
-		}
-		s.oidcProviderOrder = append(s.oidcProviderOrder[:i], s.oidcProviderOrder[i+1:]...)
-		s.oidcProviderOrder = append(s.oidcProviderOrder, issuer)
-		return
-	}
-	s.oidcProviderOrder = append(s.oidcProviderOrder, issuer)
+	return s.oidcProviderGroup.Do(ctx, issuer, func(fnCtx context.Context) (*oidc.Provider, error) {
+		discoveryCtx, cancel := context.WithTimeout(fnCtx, oidcDiscoveryTimeout)
+		defer cancel()
+		return oidc.NewProvider(discoveryCtx, issuer)
+	})
 }
 
 func (s *Service) oidcFlowCookieName() string {

@@ -459,3 +459,76 @@ func TestSemaphoreKeyChangesWithSecretsAndEnv(t *testing.T) {
 		t.Fatal("binding name order must not change fingerprint")
 	}
 }
+
+func TestConfigCacheSingleflightFirstCallerCancelDoesNotAbortWaiter(t *testing.T) {
+	// Arrange
+	var calls atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		writeConfig(w, protocol.IsolateRuntimeConfig{
+			Workload:         "app",
+			Runtime:          "wasm-isolate",
+			ArtifactDigest:   "d1",
+			ArtifactRelPath:  "guest.wasm",
+			TimeoutMs:        5000,
+			MemoryLimitBytes: 256 << 20,
+		})
+	}))
+	t.Cleanup(control.Close)
+	server := newIsolateServer(t, control.URL, "secret", nil)
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	err1Ch := make(chan error, 1)
+	go func() {
+		_, _, _, err := server.fetchIsolateConfigCached(ctx1, "app", "d1")
+		err1Ch <- err
+	}()
+	<-started
+
+	type result struct {
+		cfg *protocol.IsolateRuntimeConfig
+		err error
+	}
+	res2Ch := make(chan result, 1)
+	go func() {
+		cfg, _, _, err := server.fetchIsolateConfigCached(context.Background(), "app", "d1")
+		res2Ch <- result{cfg: cfg, err: err}
+	}()
+	time.Sleep(20 * time.Millisecond)
+
+	// Act
+	cancel1()
+	select {
+	case err1 := <-err1Ch:
+		if !errors.Is(err1, context.Canceled) {
+			t.Fatalf("first caller error = %v, want context.Canceled", err1)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("first caller did not return after cancel")
+	}
+	close(release)
+
+	// Assert
+	select {
+	case res2 := <-res2Ch:
+		if res2.err != nil {
+			t.Fatalf("second caller error = %v", res2.err)
+		}
+		if res2.cfg == nil || res2.cfg.Workload != "app" {
+			t.Fatalf("second caller cfg = %+v, want workload app", res2.cfg)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("second caller did not finish")
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("control server calls = %d, want 1", got)
+	}
+}

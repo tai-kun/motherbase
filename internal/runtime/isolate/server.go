@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tai-kun/callonce"
 	"github.com/tai-kun/motherbase/internal/runtime/protocol"
 	"github.com/tetratelabs/wazero"
 )
@@ -118,12 +119,8 @@ type Server struct {
 	proxyMu sync.Mutex
 	proxies map[string]*bindingSession
 
-	configMu      sync.Mutex
-	configCache   map[string]*configCacheEntry
-	configFlights map[string]*configFlight
-
-	artifactMu      sync.Mutex
-	artifactFlights map[string]*artifactFlight
+	configGroup   *callonce.Group[string, configCacheValue]
+	artifactGroup *callonce.Group[string, string]
 
 	readyMu        sync.Mutex
 	controlReadyAt time.Time
@@ -252,9 +249,8 @@ func New(opts Options) (*Server, error) {
 		wasmCompilationCache: wasmCache,
 		wasmCacheDir:         wasmCacheDir,
 		proxies:              make(map[string]*bindingSession),
-		configCache:          make(map[string]*configCacheEntry),
-		configFlights:        make(map[string]*configFlight),
-		artifactFlights:      make(map[string]*artifactFlight),
+		configGroup:          callonce.New(callonce.WithCache[string, configCacheValue](newConfigTTLCache(opts.ConfigCacheTTL))),
+		artifactGroup:        callonce.New(callonce.WithCache[string, string](noopCache[string, string]{})),
 		proxyDone:            make(chan struct{}),
 		proxyShutdown:        make(chan struct{}),
 	}
