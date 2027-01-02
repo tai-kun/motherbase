@@ -185,9 +185,7 @@ export default {
 	mu.Lock()
 	cfg.Secrets = map[string]string{"TEST_SECRET": "secret-rotated"}
 	mu.Unlock()
-	server.configMu.Lock()
-	delete(server.configCache, "app\x00d-4")
-	server.configMu.Unlock()
+	server.configGroup.Delete("app\x00d-4")
 
 	// Act
 	rec := doRequest(t, server.Handler(), http.MethodGet, "/", "", invocationHeaders("app", "d-4"))

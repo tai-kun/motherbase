@@ -1,3 +1,5 @@
+import { FastUtf8 } from "fast-utf8";
+
 /** バイト列を標準 Base64 文字列に変換します。 */
 export function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -35,7 +37,14 @@ export function base64UrlToBytes(value: string): Uint8Array {
   return base64ToBytes(padded);
 }
 
+const utf8 = new FastUtf8({ strict: true });
+
 /** UTF-8 テキストをバイト列に変換します。 */
 export function textToBytes(value: string): Uint8Array {
-  return new TextEncoder().encode(value);
+  return utf8.encode(value);
+}
+
+/** バイト列を厳密な UTF-8 テキストとしてデコードします。 */
+export function decodeUtf8Strict(bytes: Uint8Array): string {
+  return utf8.decode(bytes);
 }

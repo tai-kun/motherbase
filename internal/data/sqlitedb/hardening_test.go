@@ -528,3 +528,36 @@ func TestDeleteDatabaseWaitsForInFlightAndDoesNotBlockOtherDBs(t *testing.T) {
 		t.Fatalf("deleted scratch database still exists (stat err %v)", err)
 	}
 }
+
+func TestDeleteDatabaseRespectsContextCancelWhileWaitingForLock(t *testing.T) {
+	// Arrange
+	svc := newServiceWithOptions(t, testSpec(), &Options{QueryTimeout: 5 * time.Second})
+	ctx := adminCtx()
+	mustQuery(t, svc, ctx, "scratch", `SELECT 1`, "", 0)
+	_, h, err := svc.dbLocks.RLock(ctx, "scratch")
+	if err != nil {
+		t.Fatalf("RLock(scratch) error = %v", err)
+	}
+	released := false
+	defer func() {
+		if !released {
+			h.Release()
+		}
+	}()
+
+	// Act
+	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	_, err = svc.DeleteDatabase(waitCtx, connect.NewRequest(&v1.DeleteDatabaseRequest{Name: "scratch"}))
+
+	// Assert
+	if connect.CodeOf(err) != connect.CodeDeadlineExceeded {
+		t.Fatalf("DeleteDatabase() code = %v (err=%v), want DeadlineExceeded", connect.CodeOf(err), err)
+	}
+
+	h.Release()
+	released = true
+	if _, err := svc.DeleteDatabase(ctx, connect.NewRequest(&v1.DeleteDatabaseRequest{Name: "scratch"})); err != nil {
+		t.Fatalf("DeleteDatabase() after unlock error = %v", err)
+	}
+}

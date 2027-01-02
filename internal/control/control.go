@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tai-kun/ctxlock"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/tai-kun/motherbase/internal/artifacts"
@@ -130,8 +131,8 @@ type Server struct {
 	uploadSlots   chan struct{}
 
 	state       atomic.Pointer[snapshot]
-	configMu    sync.Mutex
-	reconcileMu sync.Mutex
+	configMu    ctxlock.Mutex
+	reconcileMu ctxlock.Mutex
 
 	janitorCtx    context.Context
 	janitorCancel context.CancelFunc

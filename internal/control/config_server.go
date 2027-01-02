@@ -645,9 +645,23 @@ func (s *Server) PushConfig(ctx context.Context, req *connect.Request[motherbase
 	}), nil
 }
 
+func lockContextError(err error) error {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.NewError(connect.CodeDeadlineExceeded, err)
+	case errors.Is(err, context.Canceled):
+		return connect.NewError(connect.CodeCanceled, err)
+	default:
+		return connect.NewError(connect.CodeInternal, err)
+	}
+}
+
 func (s *Server) applyConfigPush(ctx context.Context, msg *motherbasev1.PushConfigRequest, newSpec *configspec.Spec, newCanonicalYAML string, result *configPushResult) error {
-	s.configMu.Lock()
-	defer s.configMu.Unlock()
+	ctx, handle, err := s.configMu.Lock(ctx)
+	if err != nil {
+		return lockContextError(err)
+	}
+	defer handle.ReleaseOnce()
 
 	snap := s.currentState()
 	if snap == nil {
@@ -889,9 +903,12 @@ func (s *Server) reconcileWithTimeout(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	s.reconcileMu.Lock()
-	defer s.reconcileMu.Unlock()
-	reconcileCtx, cancel := context.WithTimeout(ctx, s.reconcileTimeout())
+	lockCtx, handle, err := s.reconcileMu.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.ReleaseOnce()
+	reconcileCtx, cancel := context.WithTimeout(lockCtx, s.reconcileTimeout())
 	defer cancel()
 	return s.reconcile(reconcileCtx)
 }
@@ -1250,8 +1267,11 @@ func (s *Server) RollbackWorkload(ctx context.Context, req *connect.Request[moth
 		savedRevision int64
 	)
 	commitErr := func() error {
-		s.configMu.Lock()
-		defer s.configMu.Unlock()
+		ctx, handle, err := s.configMu.Lock(ctx)
+		if err != nil {
+			return lockContextError(err)
+		}
+		defer handle.ReleaseOnce()
 
 		snap := s.currentState()
 		if snap == nil {
@@ -1270,7 +1290,6 @@ func (s *Server) RollbackWorkload(ctx context.Context, req *connect.Request[moth
 				return adminErr
 			}
 		}
-		var err error
 		target, err = s.artifactStore.RollbackTarget(ctx, name, req.Msg.GetGeneration())
 		switch {
 		case errors.Is(err, store.ErrNotFound):

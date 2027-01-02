@@ -20,6 +20,7 @@ import (
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
 	"github.com/ncruces/go-sqlite3/ext/fts5"
+	"github.com/tai-kun/ctxlock"
 
 	v1 "github.com/tai-kun/motherbase/gen/go/motherbase/v1"
 	"github.com/tai-kun/motherbase/gen/go/motherbase/v1/motherbasev1connect"
@@ -66,8 +67,8 @@ type Service struct {
 	logger          *slog.Logger
 	mu              sync.Mutex
 	pools           map[string]*dbPools
-	openLocks       map[string]*sync.Mutex
-	dbLocks         map[string]*sync.RWMutex
+	openLocks       ctxlock.Keyed[string]
+	dbLocks         ctxlock.Keyed[string]
 	closed          bool
 	queryTimeout    time.Duration
 	execTimeout     time.Duration
@@ -129,8 +130,6 @@ func New(opts Options) (*Service, error) { //nolint:gocritic // Public API takes
 		authz:           opts.Authz,
 		logger:          logger,
 		pools:           make(map[string]*dbPools),
-		openLocks:       make(map[string]*sync.Mutex),
-		dbLocks:         make(map[string]*sync.RWMutex),
 		queryTimeout:    queryTimeout,
 		execTimeout:     execTimeout,
 		maxResultBytes:  maxResultBytes,
@@ -245,8 +244,11 @@ func (s *Service) EvictRemovedDatabases(declared map[string]bool) error {
 	s.mu.Unlock()
 	var errs []error
 	for _, name := range names {
-		lock := s.dbLockFor(name)
-		lock.Lock()
+		_, handle, err := s.dbLocks.Lock(context.Background(), name)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		s.mu.Lock()
 		var pools *dbPools
 		if !s.closed && !declared[name] {
@@ -259,31 +261,9 @@ func (s *Service) EvictRemovedDatabases(declared map[string]bool) error {
 				errs = append(errs, err)
 			}
 		}
-		lock.Unlock()
+		handle.ReleaseOnce()
 	}
 	return errors.Join(errs...)
-}
-
-func (s *Service) dbLockFor(name string) *sync.RWMutex {
-	s.mu.Lock()
-	lock := s.dbLocks[name]
-	if lock == nil {
-		lock = &sync.RWMutex{}
-		s.dbLocks[name] = lock
-	}
-	s.mu.Unlock()
-	return lock
-}
-
-func (s *Service) openLockFor(name string) *sync.Mutex {
-	s.mu.Lock()
-	lock := s.openLocks[name]
-	if lock == nil {
-		lock = &sync.Mutex{}
-		s.openLocks[name] = lock
-	}
-	s.mu.Unlock()
-	return lock
 }
 
 func (s *Service) lookupPools(name string) (stale []*dbPools, found *dbPools, err error) {
@@ -315,9 +295,11 @@ func (s *Service) getPools(ctx context.Context, name string) (*dbPools, error) {
 	if pools != nil {
 		return pools, nil
 	}
-	openLock := s.openLockFor(name)
-	openLock.Lock()
-	defer openLock.Unlock()
+	ctx, openHandle, err := s.openLocks.Lock(ctx, name)
+	if err != nil {
+		return nil, s.sqlErrorCtx(ctx, err)
+	}
+	defer openHandle.ReleaseOnce()
 	stale, pools, err = s.lookupPools(name)
 	_ = closePools(stale)
 	if err != nil {
@@ -573,9 +555,11 @@ func (s *Service) ListTables(ctx context.Context, req *connect.Request[v1.ListTa
 	if _, ok := s.databaseSpec(name); !ok {
 		return nil, notFoundError(name)
 	}
-	dbLock := s.dbLockFor(name)
-	dbLock.RLock()
-	defer dbLock.RUnlock()
+	ctx, dbHandle, err := s.dbLocks.RLock(ctx, name)
+	if err != nil {
+		return nil, s.sqlErrorCtx(ctx, err)
+	}
+	defer dbHandle.ReleaseOnce()
 	pools, err := s.getPools(ctx, name)
 	if err != nil {
 		return nil, err
@@ -647,9 +631,11 @@ func (s *Service) Query(ctx context.Context, req *connect.Request[v1.QueryReques
 	if maxRows > 1000 {
 		maxRows = 1000
 	}
-	dbLock := s.dbLockFor(database)
-	dbLock.RLock()
-	defer dbLock.RUnlock()
+	ctx, dbHandle, err := s.dbLocks.RLock(ctx, database)
+	if err != nil {
+		return nil, s.sqlErrorCtx(ctx, err)
+	}
+	defer dbHandle.ReleaseOnce()
 
 	pools, err := s.getPools(ctx, database)
 	if err != nil {
@@ -749,9 +735,11 @@ func (s *Service) Exec(ctx context.Context, req *connect.Request[v1.ExecRequest]
 	if err != nil {
 		return nil, invalidArgumentError(err)
 	}
-	dbLock := s.dbLockFor(database)
-	dbLock.RLock()
-	defer dbLock.RUnlock()
+	ctx, dbHandle, err := s.dbLocks.RLock(ctx, database)
+	if err != nil {
+		return nil, s.sqlErrorCtx(ctx, err)
+	}
+	defer dbHandle.ReleaseOnce()
 
 	pools, err := s.getPools(ctx, database)
 	if err != nil {
@@ -808,9 +796,11 @@ func (s *Service) DeleteDatabase(ctx context.Context, req *connect.Request[v1.De
 	if !ok {
 		return nil, notFoundError(name)
 	}
-	dbLock := s.dbLockFor(name)
-	dbLock.Lock()
-	defer dbLock.Unlock()
+	_, dbHandle, err := s.dbLocks.Lock(ctx, name)
+	if err != nil {
+		return nil, s.sqlErrorCtx(ctx, err)
+	}
+	defer dbHandle.ReleaseOnce()
 
 	s.mu.Lock()
 	if s.closed {

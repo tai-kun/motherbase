@@ -39,6 +39,7 @@
     "@ui-sdk/core": "catalog:",
     "@ui-sdk/solid": "catalog:",
     "codemirror": "6.0.2",
+    "fast-utf8": "0.1.1",
     "solid-js": "catalog:",
     "uplot": "catalog:"
   },
