@@ -1,4 +1,4 @@
-import { bytesToBase64 } from "./_base64.js";
+import { bytesToBase64, decodeUtf8Strict } from "./_base64.js";
 import { formatTimestamp } from "./_format.js";
 import { parseTtlSeconds } from "./_sqlite.js";
 
@@ -31,7 +31,7 @@ export interface DecodedKvValue {
 export function decodeKvValue(bytes: Uint8Array): DecodedKvValue {
   try {
     return {
-      text: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      text: decodeUtf8Strict(bytes),
       binary: false,
     };
   } catch {
